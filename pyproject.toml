@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "point2bt"
+version = "0.1.0"
+description = "Click a strategy on a robot map, get a BehaviorTree.CPP v4 XML (Groot2 / FastTick)"
+requires-python = ">=3.10"
+dependencies = [
+  "PySide6>=6.6",
+  "pydantic>=2.5",
+  "lxml>=4.9",
+  "PyYAML>=6.0",
+  "Pillow>=9.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+point2bt = "point2bt.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["point2bt*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

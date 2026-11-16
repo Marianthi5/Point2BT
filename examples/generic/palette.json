@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {"id": "MoveTo", "type": "Action", "ports": [
+      {"name": "x", "type": "double", "description": "metres, map frame"},
+      {"name": "y", "type": "double", "description": "metres, map frame"},
+      {"name": "yaw", "type": "double", "default": "0.0", "description": "radians"}
+    ]},
+    {"id": "PickObject", "type": "Action", "ports": [
+      {"name": "item_id", "type": "std::string"},
+      {"name": "zone", "type": "std::string", "default": ""}
+    ]},
+    {"id": "Dock", "type": "Action", "ports": [
+      {"name": "station", "type": "std::string", "default": "charger"}
+    ]},
+    {"id": "Undock", "type": "Action"},
+    {"id": "ScanArea", "type": "Action", "ports": [
+      {"name": "x", "type": "double"},
+      {"name": "y", "type": "double"},
+      {"name": "radius", "type": "double", "default": "1.0"}
+    ]},
+    {"id": "DropObject", "type": "Action"},
+    {"id": "IsBatteryLow", "type": "Condition", "ports": [
+      {"name": "threshold", "type": "double", "default": "0.2"}
+    ]}
+  ]
+}

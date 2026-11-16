@@ -1,0 +1,220 @@
+{
+  "format": "point2bt",
+  "version": 1,
+  "name": "Warehouse example",
+  "map_yaml": "warehouse.yaml",
+  "map": null,
+  "palette_files": [
+    "palette.json"
+  ],
+  "rules": {
+    "zones": [
+      {
+        "id": "charging",
+        "name": "Charging Station",
+        "shape": {
+          "kind": "circle",
+          "center": [
+            1.0,
+            1.0
+          ],
+          "radius": 0.6
+        },
+        "allowed_actions": [
+          "Dock",
+          "Undock"
+        ],
+        "color": "#f59e0b",
+        "priority": 0
+      },
+      {
+        "id": "picking_a",
+        "name": "Picking Zone A",
+        "shape": {
+          "kind": "polygon",
+          "points": [
+            [
+              3.6,
+              1.2
+            ],
+            [
+              5.4,
+              1.2
+            ],
+            [
+              5.4,
+              4.8
+            ],
+            [
+              3.6,
+              4.8
+            ]
+          ]
+        },
+        "allowed_actions": [
+          "PickObject",
+          "MoveTo"
+        ],
+        "color": "#16a34a",
+        "priority": 0
+      }
+    ],
+    "pois": [
+      {
+        "id": "dropoff",
+        "name": "Dropoff",
+        "x": 8.8,
+        "y": 5.0,
+        "theta_deg": 0.0,
+        "snap_radius": 0.3,
+        "allowed_actions": [
+          "MoveTo",
+          "DropObject"
+        ],
+        "group": "",
+        "note": ""
+      }
+    ],
+    "free_space_actions": [
+      "MoveTo",
+      "ScanArea"
+    ],
+    "poi_default_actions": []
+  },
+  "bindings": {
+    "templates": {},
+    "port_defaults": {},
+    "auto_bind": true,
+    "precision": 3
+  },
+  "mission": {
+    "tree_id": "WarehouseRun",
+    "root": {
+      "uid": "ee439fcd",
+      "node_id": "Sequence",
+      "ports": {},
+      "name": "",
+      "kind": "control",
+      "children": [
+        {
+          "uid": "76d27fba",
+          "node_id": "Fallback",
+          "ports": {},
+          "name": "",
+          "kind": "control",
+          "children": [
+            {
+              "uid": "144570c6",
+              "node_id": "Inverter",
+              "ports": {},
+              "name": "",
+              "kind": "decorator",
+              "child": {
+                "uid": "7278bd19",
+                "node_id": "IsBatteryLow",
+                "ports": {},
+                "name": "",
+                "kind": "leaf",
+                "location": null
+              }
+            },
+            {
+              "uid": "999d3dac",
+              "node_id": "RetryUntilSuccessful",
+              "ports": {
+                "num_attempts": "3"
+              },
+              "name": "",
+              "kind": "decorator",
+              "child": {
+                "uid": "2546a082",
+                "node_id": "Dock",
+                "ports": {},
+                "name": "",
+                "kind": "leaf",
+                "location": {
+                  "x": 1.0,
+                  "y": 1.0,
+                  "theta_deg": null,
+                  "kind": "zone",
+                  "ref_id": "charging"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "uid": "170c56b4",
+          "node_id": "Undock",
+          "ports": {},
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": 1.0,
+            "y": 1.0,
+            "theta_deg": 0.0,
+            "kind": "zone",
+            "ref_id": "charging"
+          }
+        },
+        {
+          "uid": "70c06032",
+          "node_id": "PickObject",
+          "ports": {
+            "zone": "picking_a",
+            "item_id": "box_42"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": 4.5,
+            "y": 3.0,
+            "theta_deg": 0.0,
+            "kind": "zone",
+            "ref_id": "picking_a"
+          }
+        },
+        {
+          "uid": "f95e5d07",
+          "node_id": "MoveTo",
+          "ports": {
+            "x": "8.8",
+            "y": "5",
+            "yaw": "1.5708"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": 8.8,
+            "y": 5.0,
+            "theta_deg": 90.0,
+            "kind": "poi",
+            "ref_id": "dropoff"
+          }
+        },
+        {
+          "uid": "1217fd7b",
+          "node_id": "DropObject",
+          "ports": {},
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": 8.8,
+            "y": 5.0,
+            "theta_deg": 0.0,
+            "kind": "poi",
+            "ref_id": "dropoff"
+          }
+        }
+      ]
+    }
+  },
+  "export": {
+    "xml_path": "out/WarehouseRun.xml",
+    "models": "used",
+    "write_ftproj": true,
+    "library_files": [],
+    "model_files": []
+  },
+  "show_table_frame": false
+}

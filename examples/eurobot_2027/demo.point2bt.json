@@ -1,0 +1,727 @@
+{
+  "format": "point2bt",
+  "version": 1,
+  "name": "Eurobot 2027 demo",
+  "map_yaml": "table_2027.yaml",
+  "map": null,
+  "palette_files": [
+    "../../../Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/behavior_trees/node_library.xml",
+    "../../../Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/behavior_trees/SubTrees_library.xml",
+    "../../../Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/behavior_trees/Automation_library.xml"
+  ],
+  "rules": {
+    "zones": [
+      {
+        "id": "blue_start",
+        "name": "Blue start",
+        "shape": {
+          "kind": "polygon",
+          "points": [
+            [
+              -0.0,
+              0.75
+            ],
+            [
+              -0.45,
+              0.75
+            ],
+            [
+              -0.45,
+              1.25
+            ],
+            [
+              -0.0,
+              1.25
+            ]
+          ]
+        },
+        "allowed_actions": [
+          "Start",
+          "PublishRobotPose",
+          "MoveAction"
+        ],
+        "color": "#2563eb",
+        "priority": 0
+      },
+      {
+        "id": "stone_row_south",
+        "name": "Stone row (M1-M4)",
+        "shape": {
+          "kind": "polygon",
+          "points": [
+            [
+              -0.55,
+              0.0
+            ],
+            [
+              -2.45,
+              0.0
+            ],
+            [
+              -2.45,
+              0.16
+            ],
+            [
+              -0.55,
+              0.16
+            ]
+          ]
+        },
+        "allowed_actions": [
+          "MoveAction",
+          "GetMaterial",
+          "IsHolding",
+          "ServoController"
+        ],
+        "color": "#16a34a",
+        "priority": 0
+      }
+    ],
+    "pois": [
+      {
+        "id": "B1",
+        "name": "",
+        "x": -0.25,
+        "y": 1.0,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "B2",
+        "name": "",
+        "x": -0.1,
+        "y": 0.15,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "B3",
+        "name": "",
+        "x": -0.1,
+        "y": 1.85,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "Y1",
+        "name": "",
+        "x": -2.75,
+        "y": 1.0,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "Y2",
+        "name": "",
+        "x": -2.9,
+        "y": 0.15,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "Y3",
+        "name": "",
+        "x": -2.9,
+        "y": 1.85,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W1",
+        "name": "",
+        "x": -0.25,
+        "y": 0.4,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W2",
+        "name": "",
+        "x": -0.68,
+        "y": 0.571,
+        "theta_deg": -45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W3",
+        "name": "",
+        "x": -0.85,
+        "y": 1.0,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W4",
+        "name": "",
+        "x": -0.68,
+        "y": 1.43,
+        "theta_deg": 45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W5",
+        "name": "",
+        "x": -0.25,
+        "y": 1.6,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W6",
+        "name": "",
+        "x": -2.75,
+        "y": 0.4,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W7",
+        "name": "",
+        "x": -2.32,
+        "y": 0.571,
+        "theta_deg": 45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W8",
+        "name": "",
+        "x": -2.15,
+        "y": 1.0,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W9",
+        "name": "",
+        "x": -2.32,
+        "y": 1.43,
+        "theta_deg": -45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "W10",
+        "name": "",
+        "x": -2.75,
+        "y": 1.6,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T1",
+        "name": "",
+        "x": -0.5,
+        "y": 0.4,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T2",
+        "name": "",
+        "x": -0.85,
+        "y": 0.75,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T3",
+        "name": "",
+        "x": -0.85,
+        "y": 1.25,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T4",
+        "name": "",
+        "x": -0.5,
+        "y": 1.6,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T5",
+        "name": "",
+        "x": -2.5,
+        "y": 0.4,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T6",
+        "name": "",
+        "x": -2.15,
+        "y": 0.75,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T7",
+        "name": "",
+        "x": -2.15,
+        "y": 1.25,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "T8",
+        "name": "",
+        "x": -2.5,
+        "y": 1.6,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "A1",
+        "name": "",
+        "x": -0.821,
+        "y": 0.429,
+        "theta_deg": -45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "A2",
+        "name": "",
+        "x": -1.05,
+        "y": 1.0,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "A3",
+        "name": "",
+        "x": -0.821,
+        "y": 1.571,
+        "theta_deg": 45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "A4",
+        "name": "",
+        "x": -2.18,
+        "y": 0.429,
+        "theta_deg": 45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "A5",
+        "name": "",
+        "x": -1.95,
+        "y": 1.0,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "A6",
+        "name": "",
+        "x": -2.18,
+        "y": 1.571,
+        "theta_deg": -45.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M1",
+        "name": "",
+        "x": -0.75,
+        "y": 0.055,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M2",
+        "name": "",
+        "x": -1.25,
+        "y": 0.055,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M3",
+        "name": "",
+        "x": -1.75,
+        "y": 0.055,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M4",
+        "name": "",
+        "x": -2.25,
+        "y": 0.055,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M5",
+        "name": "",
+        "x": -1.5,
+        "y": 0.5,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M6",
+        "name": "",
+        "x": -1.5,
+        "y": 1.5,
+        "theta_deg": 90.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M7",
+        "name": "",
+        "x": -0.75,
+        "y": 1.945,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M8",
+        "name": "",
+        "x": -1.25,
+        "y": 1.945,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M9",
+        "name": "",
+        "x": -1.75,
+        "y": 1.945,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "M10",
+        "name": "",
+        "x": -2.25,
+        "y": 1.945,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "ArUco21",
+        "name": "",
+        "x": -2.4,
+        "y": 1.4,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "ArUco23",
+        "name": "",
+        "x": -2.4,
+        "y": 0.6,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "ArUco20",
+        "name": "",
+        "x": -0.6,
+        "y": 1.4,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      },
+      {
+        "id": "ArUco22",
+        "name": "",
+        "x": -0.6,
+        "y": 0.6,
+        "theta_deg": 0.0,
+        "snap_radius": 0.06,
+        "allowed_actions": null,
+        "group": "positions",
+        "note": ""
+      }
+    ],
+    "free_space_actions": [
+      "MoveAction",
+      "WaitDistance"
+    ],
+    "poi_default_actions": [
+      "MoveAction",
+      "MoveToPosition",
+      "GetMaterial",
+      "LeaveMaterial"
+    ]
+  },
+  "bindings": {
+    "templates": {
+      "MoveAction": {
+        "node_id": "MoveAction",
+        "ports": {
+          "x": "$x",
+          "y": "$y",
+          "theta_deg": "$theta_deg",
+          "side": "0",
+          "color_id": "{color_id}",
+          "behavior_tree": ""
+        }
+      },
+      "MoveToPosition": {
+        "node_id": "MoveToPosition",
+        "ports": {
+          "position": "$poi",
+          "offset": "0",
+          "side": "0",
+          "color_id": "{color_id}",
+          "behavior_tree": ""
+        }
+      },
+      "GetMaterial": {
+        "node_id": "GetMaterial",
+        "ports": {
+          "position": "$poi",
+          "offset": "0",
+          "side": "0",
+          "color_id": "{color_id}",
+          "_autoremap": "true"
+        }
+      },
+      "LeaveMaterial": {
+        "node_id": "LeaveMaterial",
+        "ports": {
+          "position": "$poi",
+          "offset": "0",
+          "side": "0",
+          "color_id": "{color_id}",
+          "_autoremap": "true"
+        }
+      }
+    },
+    "port_defaults": {
+      "color_id": "{color_id}"
+    },
+    "auto_bind": true,
+    "precision": 3
+  },
+  "mission": {
+    "tree_id": "Point2BT_demo",
+    "root": {
+      "uid": "fb6cdcab",
+      "node_id": "Sequence",
+      "ports": {},
+      "name": "",
+      "kind": "control",
+      "children": [
+        {
+          "uid": "c038a5a6",
+          "node_id": "GetColor",
+          "ports": {
+            "color_id": "{color_id}"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": null
+        },
+        {
+          "uid": "632a3b9a",
+          "node_id": "Start",
+          "ports": {},
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -0.1499999999999999,
+            "y": 0.85,
+            "theta_deg": null,
+            "kind": "zone",
+            "ref_id": "blue_start"
+          }
+        },
+        {
+          "uid": "4c016f79",
+          "node_id": "RetryUntilSuccessful",
+          "ports": {
+            "num_attempts": "3"
+          },
+          "name": "",
+          "kind": "decorator",
+          "child": {
+            "uid": "692b072e",
+            "node_id": "MoveAction",
+            "ports": {
+              "color_id": "{color_id}",
+              "theta_deg": "90",
+              "side": "0",
+              "y": "0.1",
+              "behavior_tree": "",
+              "x": "-1"
+            },
+            "name": "",
+            "kind": "leaf",
+            "location": {
+              "x": -1.0,
+              "y": 0.10000000000000007,
+              "theta_deg": 90.0,
+              "kind": "zone",
+              "ref_id": "stone_row_south"
+            }
+          }
+        },
+        {
+          "uid": "2a5b5d80",
+          "node_id": "MoveAction",
+          "ports": {
+            "color_id": "{color_id}",
+            "theta_deg": "180",
+            "side": "0",
+            "y": "1",
+            "behavior_tree": "",
+            "x": "-0.6"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -0.6000000000000001,
+            "y": 1.0,
+            "theta_deg": 180.0,
+            "kind": "free",
+            "ref_id": null
+          }
+        }
+      ]
+    }
+  },
+  "export": {
+    "xml_path": "out/Point2BT_demo.xml",
+    "models": "used",
+    "write_ftproj": true,
+    "library_files": [
+      "../../../Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/behavior_trees/SubTrees_library.xml",
+      "../../../Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/behavior_trees/Automation_library.xml"
+    ],
+    "model_files": [
+      "../../../Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/behavior_trees/node_library.xml"
+    ]
+  },
+  "show_table_frame": true
+}
