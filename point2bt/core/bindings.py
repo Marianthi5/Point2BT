@@ -96,3 +96,44 @@ def make_node(model: NodeModel, config: BindingConfig) -> LeafNode:
     """A non-spatial step (e.g. a condition): only the port defaults are filled."""
     ports = {p.name: config.port_defaults[p.name] for p in model.ports if p.name in config.port_defaults}
     return LeafNode(node_id=model.id, ports=ports)
+
+
+def spatial_ports(node_id: str, port_names: list[str], config: BindingConfig) -> dict[str, str]:
+    """Ports of a node that hold a click value, with their template text (e.g. ``x -> $x``)."""
+    out: dict[str, str] = {}
+    tmpl = config.templates.get(node_id)
+    for name in port_names:
+        raw = tmpl.ports.get(name) if tmpl else None
+        if raw is not None:
+            if _TOKEN.search(raw):
+                out[name] = raw
+        elif config.auto_bind:
+            for token, names in _AUTO.items():
+                if name in names:
+                    out[name] = token
+                    break
+    return out
+
+
+def rebind(step: LeafNode, model: Optional[NodeModel], ctx: ClickContext, config: BindingConfig,
+           theta_deg: Optional[float]) -> None:
+    """Move a placed step: refill only its click-bound ports, keep the rest."""
+    p = config.precision
+    values = {
+        "x": _fmt(ctx.x, p), "y": _fmt(ctx.y, p),
+        "theta_deg": _fmt(theta_deg, 1) if theta_deg is not None else None,
+        "yaw": _fmt(math.radians(theta_deg), 4) if theta_deg is not None else None,
+        "poi": ctx.ref_id if ctx.kind == "poi" else None,
+        "zone": ctx.ref_id if ctx.kind == "zone" else None,
+    }
+    names = [pm.name for pm in model.ports] if model else []
+    names += [k for k in step.ports if k not in names]
+    for name, raw in spatial_ports(step.node_id, names, config).items():
+        if name not in step.ports and (model is None or model.port(name) is None):
+            continue
+        val = substitute(raw, values)
+        if val != "":
+            step.ports[name] = val
+        elif name in step.ports and raw.strip() in ("$poi", "$zone"):
+            step.ports.pop(name)  # moved off the POI/zone
+    step.location = Location(x=ctx.x, y=ctx.y, theta_deg=theta_deg, kind=ctx.kind, ref_id=ctx.ref_id)

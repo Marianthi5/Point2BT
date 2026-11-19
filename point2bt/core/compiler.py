@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -151,7 +152,9 @@ def validate(mission: Mission, palette: Palette, rules: Optional[RuleSet] = None
             if model.type != NodeType.CONTROL:
                 err(f"{node.node_id} is a {model.type.value}, not a control node", node.uid)
             if not node.children:
-                err(f"{node.node_id}: a control node needs at least one child", node.uid)
+                label = f'{node.node_id} "{node.name}"' if node.name else node.node_id
+                err(f"{label}: a control node needs at least one child"
+                    + (" (click the map to add steps)" if node.name == "strategy" else ""), node.uid)
         elif isinstance(node, DecoratorNode):
             if model.type != NodeType.DECORATOR:
                 err(f"{node.node_id} is a {model.type.value}, not a decorator", node.uid)
@@ -162,7 +165,7 @@ def validate(mission: Mission, palette: Palette, rules: Optional[RuleSet] = None
 
         if model.type != NodeType.SUBTREE:
             for k in node.ports:
-                if model.port(k) is None:
+                if model.port(k) is None and not k.startswith("_"):  # _skipIf, _onFailure… are BT.CPP built-ins
                     err(f"{node.node_id}: unknown port '{k}' (BT.CPP refuses it)", node.uid)
             for p in model.ports:
                 if p.direction == "input" and p.default is None and p.name not in node.ports:
@@ -174,8 +177,70 @@ def validate(mission: Mission, palette: Palette, rules: Optional[RuleSet] = None
                 warn(f"{node.node_id} at {poi.id}: {poi.note}", node.uid)
             allowed = _allowed_at(rules, loc)
             if allowed is not None and node.node_id not in allowed:
-                warn(f"{node.node_id} is not allowed at {loc.ref_id or 'free space'} any more", node.uid)
+                warn(f"{node.node_id} is not in the allowed actions at {loc.ref_id or 'free space'}", node.uid)
+    diags += _globals_check(mission, palette)
+    if rules is not None:
+        diags += _keep_out_check(mission, rules)
     return diags
+
+
+def _keep_out_check(mission: Mission, rules: RuleSet, samples: int = 24) -> list[Diagnostic]:
+    zones = [z for z in rules.zones if z.keep_out]
+    if not zones:
+        return []
+    out = []
+    steps = mission.spatial_steps()
+    for a, b in zip(steps, steps[1:]):
+        (x0, y0), (x1, y1) = (a.location.x, a.location.y), (b.location.x, b.location.y)
+        for z in zones:
+            if z.shape.contains(x0, y0) or z.shape.contains(x1, y1):
+                continue
+            if any(z.shape.contains(x0 + (x1 - x0) * i / samples, y0 + (y1 - y0) * i / samples)
+                   for i in range(1, samples)):
+                out.append(Diagnostic(level="warning", uid=b.uid,
+                                      message=f"{b.node_id}: the straight way there crosses keep-out zone {z.name}"))
+    return out
+
+
+_MAIN_ASSIGN = re.compile(r"@?([A-Za-z_]\w*)\s*:=")
+
+
+def _subtree_globals(palette: Palette, tree_id: str, seen: set[str]) -> tuple[list[str], list[str]]:
+    """Root variables a SubTree (and the SubTrees it calls) reads first, and the ones it sets."""
+    m = palette.get(tree_id)
+    if m is None or m.type != NodeType.SUBTREE or tree_id in seen:
+        return [], []
+    seen.add(tree_id)
+    reads, writes = list(m.globals_read), list(m.globals_written)
+    for c in m.calls:
+        r, w = _subtree_globals(palette, c, seen)
+        reads += [x for x in r if x not in writes and x not in reads]
+        writes += [x for x in w if x not in writes]
+    return reads, writes
+
+
+def _globals_check(mission: Mission, palette: Palette) -> list[Diagnostic]:
+    """A library SubTree that reads ``@x`` before anything set it throws "Variable not found"."""
+    out: list[Diagnostic] = []
+    assigned: set[str] = set()
+    for node, _, _ in mission.walk():
+        for k, v in node.ports.items():
+            if k == "code" or k.startswith("_"):
+                assigned.update(_MAIN_ASSIGN.findall(v))  # the main tree's blackboard is the root
+        model = palette.get(node.node_id)
+        if model is None or model.type != NodeType.SUBTREE:
+            continue
+        reads, writes = _subtree_globals(palette, node.node_id, set())
+        missing = [r for r in reads if r not in assigned]
+        if missing:
+            init = ";".join(f"@{r}:=0" for r in missing)
+            out.append(Diagnostic(
+                level="error", uid=node.uid,
+                message=f"{node.node_id} reads {', '.join('@' + r for r in missing)} before the tree sets "
+                        f'it: BT.CPP throws "Variable not found". Add first: Script code="{init}"'))
+            assigned.update(missing)  # report each variable once
+        assigned.update(writes)
+    return out
 
 
 def _allowed_at(rules: RuleSet, loc) -> Optional[list[str]]:

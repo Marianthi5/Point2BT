@@ -33,6 +33,10 @@ class NodeModel(BaseModel):
     ports: list[PortModel] = Field(default_factory=list)
     builtin: bool = False  # part of BT.CPP itself; never written to TreeNodesModel
     source: str = ""       # file the model came from
+    # SubTrees from a library: root-blackboard (@) variables and the SubTrees they call
+    globals_read: list[str] = Field(default_factory=list, description="Read before this tree sets them")
+    globals_written: list[str] = Field(default_factory=list)
+    calls: list[str] = Field(default_factory=list)
 
     def port(self, name: str) -> Optional[PortModel]:
         return next((p for p in self.ports if p.name == name), None)
@@ -75,6 +79,33 @@ BUILTINS: list[NodeModel] = [
 ]
 
 _TAG_TO_DIR = {"input_port": "input", "output_port": "output", "inout_port": "inout"}
+_ASSIGN = re.compile(r"@([A-Za-z_]\w*)\s*:=")
+_GLOBAL = re.compile(r"@([A-Za-z_]\w*)\b(?!\s*:=)")
+# attributes evaluated before the node runs; the others (_onSuccess, _post…) run after it
+_BEFORE = {"_skipIf", "_successIf", "_failureIf", "_while", "if"}
+
+
+def script_globals(el) -> tuple[list[str], list[str]]:
+    """Root-blackboard variables (``@x``) a tree reads before setting, and the ones it sets.
+
+    Document order approximates execution order.
+    """
+    read: list[str] = []
+    written: list[str] = []
+    for e in el.iter():
+        if not isinstance(e.tag, str):
+            continue
+        items = sorted(e.attrib.items(), key=lambda kv: kv[0] not in _BEFORE)  # pre-checks first
+        for k, v in items:
+            if "@" not in v or not (k.startswith("_") or k in ("code", "if")):
+                continue
+            for name in _GLOBAL.findall(v):
+                if name not in written and name not in read:
+                    read.append(name)
+            for name in _ASSIGN.findall(v):
+                if name not in written:
+                    written.append(name)
+    return read, written
 
 
 class Palette(BaseModel):
@@ -144,8 +175,13 @@ class Palette(BaseModel):
             ports = [PortModel(name=k, direction="inout") for k in keys]
             ports.append(PortModel(name="_autoremap", type="bool", default="false",
                                    description="Remap every port to a parent key of the same name"))
-            pal.add(NodeModel(id=bt.get("ID"), type=NodeType.SUBTREE, ports=ports,
-                              source=str(path)))
+            reads, writes = script_globals(bt)
+            calls = []
+            for e in bt.iter("SubTree"):
+                if e.get("ID") and e.get("ID") not in calls:
+                    calls.append(e.get("ID"))
+            pal.add(NodeModel(id=bt.get("ID"), type=NodeType.SUBTREE, ports=ports, source=str(path),
+                              globals_read=reads, globals_written=writes, calls=calls))
         return pal
 
     @classmethod

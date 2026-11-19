@@ -5,7 +5,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QColorDialog, QDialog, QDialogButtonBox, QDoubleSpinBox,
+from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBox, QDoubleSpinBox,
                                QFormLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QPushButton, QSpinBox, QVBoxLayout)
 
@@ -24,17 +24,20 @@ def _filter_list(lst: QListWidget, text: str) -> None:
 class ActionChecklist(QVBoxLayout):
     """Filterable checklist of leaf node IDs."""
 
-    def __init__(self, palette: Palette, checked: list[str]):
+    def __init__(self, palette: Palette, checked: list[str], blocks: list[str] = ()):
         super().__init__()
         self.search = QLineEdit(placeholderText="Filter…")
         self.list = QListWidget()
-        ids = [m.id for m in palette.by_type(*LEAF_TYPES)]
+        ids = [f"block:{b}" for b in blocks] + [m.id for m in palette.by_type(*LEAF_TYPES)]
         for extra in checked:  # keep whitelisted IDs that the palette lacks
             if extra not in ids:
                 ids.append(extra)
         for node_id in ids:
             m = palette.get(node_id)
-            text = f"{node_id}   [{m.type.value}]" if m else f"{node_id}   [not in palette]"
+            if node_id.startswith("block:"):
+                text = f"▣ {node_id[6:]}   [block]"
+            else:
+                text = f"{node_id}   [{m.type.value}]" if m else f"{node_id}   [not in palette]"
             it = QListWidgetItem(text)
             it.setData(Qt.UserRole, node_id)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
@@ -50,12 +53,12 @@ class ActionChecklist(QVBoxLayout):
 
 
 class WhitelistDialog(QDialog):
-    def __init__(self, title: str, palette: Palette, checked: list[str], parent=None):
+    def __init__(self, title: str, palette: Palette, checked: list[str], parent=None, blocks: list[str] = ()):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(420, 520)
         lay = QVBoxLayout(self)
-        self.checklist = ActionChecklist(palette, checked)
+        self.checklist = ActionChecklist(palette, checked, blocks)
         lay.addLayout(self.checklist)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -69,7 +72,7 @@ class WhitelistDialog(QDialog):
 class ZoneDialog(QDialog):
     def __init__(self, palette: Palette, name: str = "", color: str = "#3b82f6",
                  priority: int = 0, allowed: Optional[list[str]] = None, parent=None,
-                 title: str = "Zone"):
+                 title: str = "Zone", keep_out: bool = False, blocks: list[str] = ()):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.resize(440, 580)
@@ -87,8 +90,11 @@ class ZoneDialog(QDialog):
         self.priority.setValue(priority)
         self.priority.setToolTip("Where zones overlap, the higher priority wins")
         form.addRow("Priority", self.priority)
+        self.keep_out = QCheckBox("Keep out (warn when a straight move crosses it)")
+        self.keep_out.setChecked(keep_out)
+        form.addRow("", self.keep_out)
         lay.addLayout(form)
-        self.checklist = ActionChecklist(palette, allowed or [])
+        self.checklist = ActionChecklist(palette, allowed or [], blocks)
         lay.addLayout(self.checklist)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
@@ -166,11 +172,4 @@ class RawMapDialog(QDialog):
         return self.res.value(), (self.ox.value(), self.oy.value(), self.oyaw.value())
 
 
-def model_tooltip(m: Optional[NodeModel]) -> str:
-    if m is None:
-        return "Not in the palette"
-    lines = [f"{m.id} ({m.type.value})"]
-    for p in m.ports:
-        d = f" = {p.default}" if p.default is not None else ""
-        lines.append(f"  {p.direction} {p.name}: {p.type or 'any'}{d}  {p.description}".rstrip())
-    return "\n".join(lines)
+from .widgets import model_tooltip  # noqa: E402,F401  (kept importable from here)

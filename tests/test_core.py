@@ -174,9 +174,9 @@ def test_validate_whitelist_changed(palette):
     rules = _rules()
     m = Mission()
     m.insert(make_step(palette.get("PickObject"), rules.resolve(2.5, 0.5), BindingConfig()))
-    assert not [d for d in validate(m, palette, rules) if "not allowed" in d.message]
+    assert not [d for d in validate(m, palette, rules) if "not in the allowed actions" in d.message]
     rules.zones[1].allowed_actions = ["MoveTo"]
-    assert [d for d in validate(m, palette, rules) if "not allowed at pick" in d.message]
+    assert [d for d in validate(m, palette, rules) if "not in the allowed actions at pick" in d.message]
 
 
 # -- MVP flow: map, two zones, three clicks, export, save/load ----------------
@@ -222,3 +222,30 @@ def test_node_types(palette):
     assert palette.get("Fallback").type == NodeType.CONTROL
     assert palette.get("IsBatteryLow").type == NodeType.CONDITION
     assert make_node(palette.get("Dock"), BindingConfig()).ports == {}
+
+
+def test_script_globals_regex():
+    from point2bt.core.palette import script_globals
+    el = etree.fromstring('<BehaviorTree ID="G"><Sequence _skipIf="@magazine==1">'
+                          '<Script code="@magazine:=1; x:=@dynamic + 1"/>'
+                          '<AlwaysSuccess _onSuccess="@done:=true"/></Sequence></BehaviorTree>')
+    reads, writes = script_globals(el)
+    assert reads == ["magazine", "dynamic"] and writes == ["magazine", "done"]
+
+
+def test_subtree_reading_unset_global_is_an_error(tmp_path, palette):
+    lib = tmp_path / "lib.xml"
+    lib.write_text('<root BTCPP_format="4">'
+                   '<BehaviorTree ID="Inner"><AlwaysSuccess _skipIf="@ready==0"/></BehaviorTree>'
+                   '<BehaviorTree ID="Outer"><Sequence><SubTree ID="Inner"/>'
+                   '<Script code="@count:=1"/></Sequence></BehaviorTree></root>')
+    from point2bt.core.palette import Palette
+    pal = Palette.with_builtins()
+    pal.merge(Palette.load(lib))
+    m = Mission()
+    m.insert(LeafNode(node_id="Outer"))
+    m.insert(LeafNode(node_id="Outer"))
+    errs = [d.message for d in validate(m, pal) if d.level == "error"]
+    assert len(errs) == 1 and "Outer reads @ready" in errs[0] and 'Script code="@ready:=0"' in errs[0]
+    m.root.children.insert(0, LeafNode(node_id="Script", ports={"code": "ready:=1"}))  # main tree = root
+    assert not [d for d in validate(m, pal) if d.level == "error"]

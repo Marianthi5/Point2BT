@@ -644,6 +644,16 @@
           "location": null
         },
         {
+          "uid": "bb8af9cc",
+          "node_id": "Script",
+          "ports": {
+            "code": "crate1:=0;crate2:=0;crate3:=0;crate4:=0;@magazine:=0;@dynamic:=0"
+          },
+          "name": "match setup",
+          "kind": "leaf",
+          "location": null
+        },
+        {
           "uid": "632a3b9a",
           "node_id": "Start",
           "ports": {},
@@ -658,54 +668,144 @@
           }
         },
         {
-          "uid": "4c016f79",
-          "node_id": "RetryUntilSuccessful",
+          "uid": "5486e1c3",
+          "node_id": "GetMaterial",
           "ports": {
-            "num_attempts": "3"
-          },
-          "name": "",
-          "kind": "decorator",
-          "child": {
-            "uid": "692b072e",
-            "node_id": "MoveAction",
-            "ports": {
-              "color_id": "{color_id}",
-              "theta_deg": "90",
-              "side": "0",
-              "y": "0.1",
-              "behavior_tree": "",
-              "x": "-1"
-            },
-            "name": "",
-            "kind": "leaf",
-            "location": {
-              "x": -1.0,
-              "y": 0.10000000000000007,
-              "theta_deg": 90.0,
-              "kind": "zone",
-              "ref_id": "stone_row_south"
-            }
-          }
-        },
-        {
-          "uid": "2a5b5d80",
-          "node_id": "MoveAction",
-          "ports": {
-            "color_id": "{color_id}",
-            "theta_deg": "180",
             "side": "0",
-            "y": "1",
-            "behavior_tree": "",
-            "x": "-0.6"
+            "color_id": "{color_id}",
+            "position": "M6",
+            "offset": "0",
+            "_autoremap": "true"
           },
           "name": "",
           "kind": "leaf",
           "location": {
-            "x": -0.6000000000000001,
+            "x": -1.5,
+            "y": 1.5,
+            "theta_deg": 90.0,
+            "kind": "poi",
+            "ref_id": "M6"
+          }
+        },
+        {
+          "uid": "765ce0cb",
+          "node_id": "GetMaterial",
+          "ports": {
+            "side": "0",
+            "color_id": "{color_id}",
+            "position": "M5",
+            "offset": "0",
+            "_autoremap": "true"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -1.5,
+            "y": 0.5,
+            "theta_deg": 90.0,
+            "kind": "poi",
+            "ref_id": "M5"
+          }
+        },
+        {
+          "uid": "3783ea5d",
+          "node_id": "LeaveMaterial",
+          "ports": {
+            "side": "0",
+            "color_id": "{color_id}",
+            "position": "W1",
+            "_autoremap": "true",
+            "offset": "0"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -0.25,
+            "y": 0.4,
+            "theta_deg": 0.0,
+            "kind": "poi",
+            "ref_id": "W1"
+          }
+        },
+        {
+          "uid": "af870788",
+          "node_id": "LeaveMaterial",
+          "ports": {
+            "side": "0",
+            "color_id": "{color_id}",
+            "position": "W2",
+            "_autoremap": "true",
+            "offset": "0"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -0.68,
+            "y": 0.571,
+            "theta_deg": -45.0,
+            "kind": "poi",
+            "ref_id": "W2"
+          }
+        },
+        {
+          "uid": "71e60146",
+          "node_id": "GetMaterial",
+          "ports": {
+            "side": "0",
+            "color_id": "{color_id}",
+            "position": "M1",
+            "offset": "0",
+            "_autoremap": "true"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -0.75,
+            "y": 0.055,
+            "theta_deg": 0.0,
+            "kind": "poi",
+            "ref_id": "M1"
+          }
+        },
+        {
+          "uid": "c47ae36e",
+          "node_id": "LeaveMaterial",
+          "ports": {
+            "side": "0",
+            "color_id": "{color_id}",
+            "position": "W3",
+            "_autoremap": "true",
+            "offset": "0"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -0.85,
             "y": 1.0,
-            "theta_deg": 180.0,
-            "kind": "free",
-            "ref_id": null
+            "theta_deg": 90.0,
+            "kind": "poi",
+            "ref_id": "W3"
+          }
+        },
+        {
+          "uid": "abfe333f",
+          "node_id": "MoveAction",
+          "ports": {
+            "color_id": "{color_id}",
+            "theta_deg": "0",
+            "side": "0",
+            "y": "1",
+            "behavior_tree": "",
+            "x": "-2.75"
+          },
+          "name": "",
+          "kind": "leaf",
+          "location": {
+            "x": -2.75,
+            "y": 1.0,
+            "theta_deg": 0.0,
+            "kind": "poi",
+            "ref_id": "Y1"
           }
         }
       ]

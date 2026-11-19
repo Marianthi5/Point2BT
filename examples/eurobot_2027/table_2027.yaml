@@ -1,8 +1,9 @@
-# The 2027 table picture as a ROS map. The PNG is stored rotated 180 deg
-# (labels upside down), which puts it in the map frame as-is: x = -x_table.
+# The 2027 table picture as a ROS map. The PNG is upright (labels readable):
+# x_table = column/width * 3, y_table = row-from-top/height * 2, and x_map = -x_table,
+# which is the image turned 180 deg in the map frame (origin yaw = pi).
 image: ../../../Eurobot_Main_Robot_2027/ros_ws/src/table_publisher/mesh/Eurobot_2027/Eurobot_2027_table.png
 resolution: 0.000635
-origin: [-3.0, 0.0, 0.0]
+origin: [0.0, 2.00025, 3.141592653589793]
 negate: 0
 occupied_thresh: 0.65
 free_thresh: 0.25

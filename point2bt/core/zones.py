@@ -42,6 +42,7 @@ class Zone(BaseModel):
     allowed_actions: list[str] = Field(default_factory=list, description="Node IDs")
     color: str = "#3b82f6"
     priority: int = 0  # higher wins where zones overlap
+    keep_out: bool = Field(False, description="Warn when a straight move crosses it")
 
 
 class POI(BaseModel):

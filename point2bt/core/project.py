@@ -8,10 +8,12 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from .bindings import BindingConfig
+from .blocks import Block
 from .compiler import CompileResult, ftproj_json
 from .geometry import MapMeta
 from .mission import Mission
 from .palette import Palette
+from .timing import TimingConfig
 from .zones import RuleSet
 
 PROJECT_SUFFIX = ".point2bt.json"
@@ -40,6 +42,12 @@ class Project(BaseModel):
     export: ExportSettings = Field(default_factory=ExportSettings)
     show_table_frame: bool = Field(
         False, description="Also show Eurobot table coordinates (x_table = -x_map)")
+    blocks: list[Block] = Field(default_factory=list)
+    timing: TimingConfig = Field(default_factory=TimingConfig)
+    rules_file: str = Field(
+        "", description="YAML with the click rules (point2bt.yaml in the robot repo); read on open and on change")
+    mirror_x: Optional[float] = Field(
+        None, description="Mirror line x (map frame) for the other-team preview; Eurobot: -1.5")
 
     # set on load/save, not stored
     _path: Optional[Path] = None
@@ -95,13 +103,33 @@ class Project(BaseModel):
             self._path = new
         if self._path is None:
             raise ValueError("No path to save to")
+        self._relativize()
         self._path.write_text(self.model_dump_json(indent=2) + "\n")
         return self._path
+
+    def _relativize(self) -> None:
+        """Absolute paths (a new project) become relative to the project file."""
+        def rel(p: str) -> str:
+            if p and os.path.isabs(p):
+                try:
+                    return os.path.relpath(p, self.base_dir)
+                except ValueError:
+                    return p
+            return p
+        self.map_yaml = rel(self.map_yaml)
+        self.rules_file = rel(self.rules_file)
+        if self.map is not None:
+            self.map.image = rel(self.map.image)
+        self.palette_files = [rel(p) for p in self.palette_files]
+        self.export.xml_path = rel(self.export.xml_path)
+        self.export.library_files = [rel(p) for p in self.export.library_files]
+        self.export.model_files = [rel(p) for p in self.export.model_files]
 
     def _rebase(self, new_dir: Path) -> None:
         """Keep relative paths pointing at the same files after Save As."""
         fix = lambda p: os.path.relpath(self.resolve(p), new_dir) if p else p  # noqa: E731
         self.map_yaml = fix(self.map_yaml)
+        self.rules_file = fix(self.rules_file)
         if self.map is not None:
             self.map.image = fix(self.map.image)
         self.palette_files = [fix(p) for p in self.palette_files]

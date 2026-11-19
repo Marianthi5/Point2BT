@@ -57,7 +57,7 @@ def stub_list(palette: Palette) -> str:
 
 
 def check(xml: Path, tree_id: str, palette: Palette, libs: list[Path] = (),
-          tick: bool = False) -> tuple[bool, str]:
+          tick: bool = False, timeout: int = 60) -> tuple[bool, str]:
     """Load ``xml`` (and ``libs``) with BT.CPP. Returns (ok, checker output)."""
     binary = build_checker()
     if binary is None:
@@ -74,7 +74,7 @@ def check(xml: Path, tree_id: str, palette: Palette, libs: list[Path] = (),
             cmd += ["--lib", str(lib)]
         if tick:
             cmd.append("--tick")
-        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=60)
+        r = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=timeout)
         out = (r.stdout + r.stderr).strip()
         return r.returncode == 0, out
     finally:
@@ -101,6 +101,27 @@ def main(argv: list[str] | None = None) -> int:
                         [proj.resolve(p) for p in proj.export.library_files], args.tick)
     print(out)
     return 0 if ok else 1
+
+
+def preflight(xml_text: str, tree_id: str, palette: Palette, libs: list[Path],
+              timeout: int = 60) -> tuple[Optional[bool], str]:
+    """Load and tick the tree once with stand-in nodes (Scripts and _skipIf run for real).
+
+    Returns (True, out) if BT.CPP is happy, (False, out) if it throws, (None, why) if
+    the check could not run (no BT.CPP, or the tick did not end in time).
+    """
+    try:
+        if build_checker() is None:
+            return None, "BT.CPP 4 / CMake not found, the check was skipped"
+    except subprocess.CalledProcessError as e:
+        return None, f"could not build the checker: {e}"
+    with tempfile.TemporaryDirectory() as td:
+        xml = Path(td) / "preflight.xml"
+        xml.write_text(xml_text)
+        try:
+            return check(xml, tree_id, palette, list(libs), tick=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return None, f"the stand-in tick did not end within {timeout} s (long Delays?), check skipped"
 
 
 if __name__ == "__main__":

@@ -77,6 +77,9 @@ class MapView(QGraphicsView):
     polygonDrawn = Signal(list)                    # [(px, py), ...]
     circleDrawn = Signal(float, float, float)      # cx, cy, r (pixels)
     poiPlaced = Signal(float, float)
+    stepClicked = Signal(str)                      # uid
+    stepMoved = Signal(str, float, float)          # uid, new pixel position
+    stepHeading = Signal(str, float)               # uid, heading (world radians)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -85,6 +88,10 @@ class MapView(QGraphicsView):
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
         self.setDragMode(QGraphicsView.NoDrag)
+        # No scrollbars: showing/hiding them on a fit resizes the view and re-fits forever.
+        # Panning still moves their (hidden) values.
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setMouseTracking(True)
         self.setBackgroundBrush(QColor("#2b2b2b"))
         self.meta: Optional[MapMeta] = None
@@ -96,6 +103,10 @@ class MapView(QGraphicsView):
         self._press: Optional[QPointF] = None
         self._pan_from: Optional[QPointF] = None
         self._hover_scene = QPointF()
+        self._auto_fit = True  # keep the map fitted until the user zooms or pans
+        self._step_hits: list[tuple[str, QPointF, int]] = []  # uid, scene point, screen shift
+        self._drag_step: Optional[tuple[str, QPointF, bool]] = None  # uid, start, heading mode
+        self._fitting = False
 
     # -- map --------------------------------------------------------------
     def set_map(self, meta: Optional[MapMeta]) -> None:
@@ -116,8 +127,18 @@ class MapView(QGraphicsView):
         self.fit()
 
     def fit(self) -> None:
+        self._auto_fit = True
         if self._pixmap_item is not None:
             self.fitInView(self._pixmap_item, Qt.KeepAspectRatio)
+
+    def resizeEvent(self, e) -> None:
+        super().resizeEvent(e)
+        if self._auto_fit and not self._fitting:
+            self._fitting = True
+            try:
+                self.fit()
+            finally:
+                self._fitting = False
 
     def w2s(self, x: float, y: float) -> QPointF:
         px, py = self.meta.world_to_pixel(x, y)
@@ -131,11 +152,14 @@ class MapView(QGraphicsView):
 
     # -- overlay ----------------------------------------------------------
     def draw_overlay(self, rules: RuleSet, steps: list[LeafNode], selected_uid: Optional[str],
-                     show_poi_labels: bool = True) -> None:
+                     show_poi_labels: bool = True, mirror_x: Optional[float] = None,
+                     times: Optional[dict] = None, live: Optional[dict] = None) -> None:
+        """``live``: step uid -> BT status (live view); colours the steps, rings the running one."""
         sc = self.scene()
         for it in self._overlay:
             sc.removeItem(it)
         self._overlay.clear()
+        self._step_hits.clear()
         if self.meta is None:
             return
         add = self._overlay.append
@@ -153,8 +177,11 @@ class MapView(QGraphicsView):
                 r = z.shape.radius / self.meta.resolution
                 item = sc.addEllipse(c.x() - r, c.y() - r, 2 * r, 2 * r, _cosmetic(col, 2), QBrush(fill))
                 anchor = QPointF(c.x() - r, c.y() - r)
+            if z.keep_out:
+                item.setBrush(QBrush(col, Qt.BDiagPattern))
             item.setZValue(1)
-            item.setToolTip(f"{z.name}\nAllowed: {', '.join(z.allowed_actions) or '-'}")
+            item.setToolTip(f"{z.name}{' (keep out)' if z.keep_out else ''}\n"
+                            f"Allowed: {', '.join(z.allowed_actions) or '-'}")
             add(item)
             lab = _Label(z.name, anchor.x(), anchor.y(), color=col.darker(150).name(), bold=True,
                          dx=4, dy=2)
@@ -181,6 +208,23 @@ class MapView(QGraphicsView):
                 add(lab)
 
         pts = [self.w2s(s.location.x, s.location.y) for s in steps]
+        if mirror_x is not None and pts:
+            mpts = [self.w2s(2 * mirror_x - s.location.x, s.location.y) for s in steps]
+            if len(mpts) > 1:
+                path = QPainterPath(mpts[0])
+                for q in mpts[1:]:
+                    path.lineTo(q)
+                line = QGraphicsPathItem(path)
+                line.setPen(_cosmetic("#eab308", 2, Qt.DotLine))
+                line.setZValue(5)
+                sc.addItem(line)
+                add(line)
+            for st, q in zip(steps, mpts):
+                m = _Marker(q.x(), q.y(), 6, "#fde047", "#854d0e")
+                m.setZValue(6)
+                m.setToolTip(f"yellow side: {st.node_id}")
+                sc.addItem(m)
+                add(m)
         if len(pts) > 1:
             path = QPainterPath(pts[0])
             for q in pts[1:]:
@@ -205,11 +249,28 @@ class MapView(QGraphicsView):
             k = stacked.get(key, 0)
             stacked[key] = k + 1
             shift = 20 * k
-            m = _Marker(q.x(), q.y(), 11 if sel else 9, "#facc15" if sel else "#e11d48",
-                        "#111" if sel else "#fff")
+            fill, outline = ("#facc15", "#111") if sel else ("#e11d48", "#fff")
+            ls = live.get(st.uid) if live else None
+            if ls is not None:
+                fill = {1: "#f59e0b", 2: "#16a34a", 3: "#dc2626", 11: "#fcd34d",
+                        12: "#16a34a", 13: "#dc2626"}.get(ls, "#6b7280")
+                if ls == 1:
+                    halo = _Marker(q.x(), q.y(), 19, "#00000000", "#f59e0b")
+                    halo.setPen(_cosmetic("#f59e0b", 4))
+                    halo.setTransform(QTransform().translate(shift, 0))
+                    halo.setZValue(7)
+                    sc.addItem(halo)
+                    add(halo)
+            elif live:
+                fill = "#6b7280"  # not reached yet
+            m = _Marker(q.x(), q.y(), 11 if sel else 9, fill, outline)
             m.setTransform(QTransform().translate(shift, 0))
             m.setZValue(7)
-            m.setToolTip(f"{i}. {st.node_id}")
+            tip = f"{i}. {st.node_id}"
+            if times and st.uid in times:
+                tip += f"\nends at {times[st.uid].end:.1f} s ({times[st.uid].seconds:.1f} s)"
+            m.setToolTip(tip + "\nclick: select · drag: move · Shift+drag: heading")
+            self._step_hits.append((st.uid, q, shift))
             sc.addItem(m)
             add(m)
             num = _Label(str(i), q.x(), q.y(), color="#111" if sel else "#fff", bold=True,
@@ -253,11 +314,13 @@ class MapView(QGraphicsView):
         f = 1.0015 ** e.angleDelta().y()
         cur = self.transform().m11()
         if 0.01 < cur * f < 200:
+            self._auto_fit = False
             self.scale(f, f)
 
     def mousePressEvent(self, e) -> None:
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ControlModifier):
             self._pan_from = e.position()
+            self._auto_fit = False
             self.setCursor(Qt.ClosedHandCursor)
             return
         if self.meta is None:
@@ -267,6 +330,8 @@ class MapView(QGraphicsView):
             if self.mode == Mode.POLYGON:
                 self._poly.append((s.x(), s.y()))
                 self._draw_poly_draft()
+            elif self.mode == Mode.PLAN and (uid := self.step_at(e.position())):
+                self._drag_step = (uid, s, bool(e.modifiers() & Qt.ShiftModifier))
             elif self.mode in (Mode.PLAN, Mode.CIRCLE):
                 self._press = s
             elif self.mode == Mode.POI:
@@ -292,6 +357,19 @@ class MapView(QGraphicsView):
         s = self.mapToScene(e.position().toPoint())
         self._hover_scene = s
         self.mouseMoved.emit(s.x(), s.y())
+        if self._drag_step is not None:
+            uid, p0, heading = self._drag_step
+            self._clear_draft()
+            it = self.scene().addLine(p0.x(), p0.y(), s.x(), s.y(),
+                                      _cosmetic("#7c3aed" if heading else "#e11d48", 3, Qt.DashLine))
+            it.setZValue(20)
+            self._draft.append(it)
+            if not heading:
+                ghost = _Marker(s.x(), s.y(), 9, "#fda4af", "#e11d48")
+                ghost.setZValue(21)
+                self.scene().addItem(ghost)
+                self._draft.append(ghost)
+            return
         if self.mode == Mode.POLYGON and self._poly:
             self._draw_poly_draft(s)
         elif self._press is not None:
@@ -311,6 +389,20 @@ class MapView(QGraphicsView):
             self._pan_from = None
             self.set_mode(self.mode)
             return
+        if self._drag_step is not None and e.button() == Qt.LeftButton:
+            uid, p0, heading = self._drag_step
+            self._drag_step = None
+            self._clear_draft()
+            s = self.mapToScene(e.position().toPoint())
+            moved = (self.mapFromScene(s) - self.mapFromScene(p0)).manhattanLength()
+            if moved <= 4:
+                self.stepClicked.emit(uid)
+            elif heading:
+                ang_img = math.atan2(s.y() - p0.y(), s.x() - p0.x())
+                self.stepHeading.emit(uid, -ang_img + self.meta.origin[2])
+            else:
+                self.stepMoved.emit(uid, s.x(), s.y())
+            return
         if self._press is None or e.button() != Qt.LeftButton:
             return
         s = self.mapToScene(e.position().toPoint())
@@ -327,6 +419,14 @@ class MapView(QGraphicsView):
                 ang_img = math.atan2(s.y() - p0.y(), s.x() - p0.x())
                 heading = -ang_img + self.meta.origin[2]
             self.planClicked.emit(p0.x(), p0.y(), heading, e.globalPosition().toPoint())
+
+    def step_at(self, view_pos) -> Optional[str]:
+        """The step marker under a view position (last drawn wins)."""
+        for uid, q, shift in reversed(self._step_hits):
+            v = self.mapFromScene(q)
+            if math.hypot(v.x() + shift - view_pos.x(), v.y() - view_pos.y()) <= 11:
+                return uid
+        return None
 
     def keyPressEvent(self, e) -> None:
         if self.mode == Mode.POLYGON and e.key() in (Qt.Key_Return, Qt.Key_Enter):

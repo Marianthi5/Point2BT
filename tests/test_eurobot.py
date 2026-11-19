@@ -57,12 +57,13 @@ def test_nav2_group_notes(tmp_path):
 
 
 def test_table_map_matches_positions():
-    """B1 on the 2027 picture: right side, mid height (the PNG is stored rotated 180 deg)."""
+    """The upright 2027 picture: x_table = column/width * 3, y_table = row/height * 2."""
     from point2bt.core.geometry import MapMeta
     meta = MapMeta.from_yaml(ROOT / "examples/eurobot_2027/table_2027.yaml")
-    px, py = meta.world_to_pixel(*eurobot.table_to_map(0.25, 1.0))
-    assert px / meta.width_px == pytest.approx(1 - 0.25 / 3, abs=0.002)
-    assert py / meta.height_px == pytest.approx(0.5, abs=0.002)
+    for tx, ty in [(0.25, 1.0), (0.75, 0.055), (2.9, 1.85)]:  # B1, M1, Y3
+        px, py = meta.world_to_pixel(*eurobot.table_to_map(tx, ty))
+        assert px / meta.width_px == pytest.approx(tx / 3, abs=0.002)
+        assert py / meta.height_px == pytest.approx(ty / 2, abs=0.002)
 
 
 def test_demo_project(tmp_path):
@@ -110,3 +111,23 @@ def test_btcpp_accepts_demo_and_rejects_bad_port(tmp_path):
     xml.write_text(compile_mission(proj.mission, pal).xml)
     ok, out = btcpp_check.check(xml, proj.mission.tree_id, pal, libs)
     assert not ok and "bogus" in out
+
+
+@needs_btcpp
+def test_preflight_catches_unset_magazine(tmp_path):
+    from point2bt.core.mission import LeafNode
+    from point2bt.core.simtest import tactic_xml
+    demo = _load_demo_module()
+    proj = demo.build_demo(EUROBOT_WS, tmp_path / "demo.point2bt.json")
+    demo.click(proj, proj.load_map(), (1.5, 1.5), "GetMaterial")  # POI M6
+    pal = proj.build_palette()
+    errs = [d.message for d in compile_mission(proj.mission, pal).errors]
+    assert errs and "@magazine, @dynamic" in errs[0]
+    libs = [EUROBOT_BT / "Automation_library.xml", EUROBOT_BT / "SubTrees_library.xml"]
+    ok, out = btcpp_check.preflight(tactic_xml(proj.mission, pal).xml, "MainTree", pal, libs)
+    assert ok is False and "Variable not found: @magazine" in out
+    proj.mission.root.children.insert(0, LeafNode(node_id="Script", ports={
+        "code": "crate1:=0;crate2:=0;crate3:=0;crate4:=0;@magazine:=0;@dynamic:=0"}))  # the team line
+    assert not compile_mission(proj.mission, pal).errors
+    ok, out = btcpp_check.preflight(tactic_xml(proj.mission, pal).xml, "MainTree", pal, libs)
+    assert ok is True, out

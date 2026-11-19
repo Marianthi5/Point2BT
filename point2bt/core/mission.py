@@ -60,6 +60,28 @@ def children_of(node: AnyNode) -> list[AnyNode]:
     return []
 
 
+def clone(node: AnyNode) -> AnyNode:
+    """A deep copy with fresh uids everywhere (copy/paste, blocks)."""
+    new = node.model_copy(deep=True)
+    stack = [new]
+    while stack:
+        n = stack.pop()
+        n.uid = new_uid()
+        stack.extend(children_of(n))
+    return new
+
+
+def contains(node: AnyNode, uid: str) -> bool:
+    """True if ``uid`` is ``node`` or inside it."""
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if n.uid == uid:
+            return True
+        stack.extend(children_of(n))
+    return False
+
+
 class Mission(BaseModel):
     tree_id: str = "MainTree"
     root: ControlNode = Field(default_factory=lambda: ControlNode(node_id="Sequence"))
@@ -123,6 +145,29 @@ class Mission(BaseModel):
         if not 0 <= j < len(parent.children):
             return False
         parent.children[i], parent.children[j] = parent.children[j], parent.children[i]
+        return True
+
+    def relocate(self, uid: str, target_uid: str, where: str) -> bool:
+        """Move a node ``before``/``after`` a sibling target, or ``into`` a container."""
+        node, _ = self.find(uid)
+        target, tparent = self.find(target_uid)
+        if node is None or target is None or node is self.root or contains(node, target_uid):
+            return False
+        if where == "into":
+            if isinstance(target, ControlNode):
+                self.remove(uid)
+                target.children.append(node)
+                return True
+            if isinstance(target, DecoratorNode) and target.child is None:
+                self.remove(uid)
+                target.child = node
+                return True
+            where = "after"
+        if not isinstance(tparent, ControlNode):
+            return False
+        self.remove(uid)
+        i = tparent.children.index(target)
+        tparent.children.insert(i if where == "before" else i + 1, node)
         return True
 
     def wrap(self, uids: list[str], wrapper: ControlNode | DecoratorNode) -> bool:
