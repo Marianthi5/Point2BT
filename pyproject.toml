@@ -25,5 +25,8 @@ point2bt = "point2bt.__main__:main"
 [tool.setuptools.packages.find]
 include = ["point2bt*"]
 
+[tool.setuptools.package-data]
+point2bt = ["assets/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

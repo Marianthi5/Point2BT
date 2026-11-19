@@ -34,6 +34,7 @@ class RulesFile(BaseModel):
     default: list[str] = Field(default_factory=list)
     free_space: Optional[list[str]] = None
     points: dict[str, list[str]] = Field(default_factory=dict)
+    advanced_ports: Optional[list[str]] = None  # hidden until View > Show advanced ports
 
     @classmethod
     def load(cls, path: str | Path) -> "RulesFile":
@@ -93,6 +94,7 @@ EUROBOT_TEMPLATE = """\
 #   points     added at the points whose name matches: * = anything, ? = one
 #              character, [1-5] = one of 1..5 (e.g. "W[1-5]")
 #   positions  where the named points come from (relative to this file)
+#   advanced_ports  ports hidden until View > Show advanced ports
 #
 # A name in a list is a node ID from node_library.xml / the SubTree libraries,
 # or "block:<name>" for a Point2BT block.
@@ -102,6 +104,8 @@ positions: ../../positions/config/positions.yaml
 default: [MoveAction, MoveToPosition]
 
 free_space: [MoveAction, WaitDistance, ServoController, UpdatePositionFromCTD]
+
+advanced_ports: [color_id, behavior_tree, _autoremap, side, offset, offset_mm]
 
 points:
   "M*": ["block:Pick material", GetMaterial]      # grab stones

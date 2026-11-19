@@ -15,7 +15,8 @@ from PySide6.QtGui import QAction, QActionGroup, QBrush, QColor, QFont, QKeySequ
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QFormLayout, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-                               QScrollArea, QSplitter, QToolButton, QTreeWidgetItem,
+                               QAbstractItemView, QScrollArea, QSplitter, QTabWidget, QToolButton,
+                               QTreeWidgetItem,
                                QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
 from ..core import eurobot
@@ -23,6 +24,7 @@ from ..core.bindings import make_node, make_step, rebind, spatial_ports
 from ..core.blocks import Block, block_name, instantiate
 from ..core.compiler import CompileResult, compile_mission
 from ..core.dryrun import dry_mission, stub_list_timed
+from ..core.fixes import apply_fix, describe, frame_uids, plan_steps, strategy_node
 from ..core.geometry import MapMeta
 from ..core.importer import carry_locations, import_tree, place_steps, tree_ids
 from ..core.live import FAILURE, RUNNING, SKIPPED, SUCCESS, base_status, mission_status, status_text
@@ -55,6 +57,10 @@ AUTOSAVE_MS = 60_000
 _BB_KEY = re.compile(r"\{(@?[A-Za-z_]\w*)\}")
 DRY_PORT = 1777
 DRY_SPEEDS = (1, 2, 5, 10)
+# ports most people never change; shown with View > Show advanced ports
+# (point2bt.yaml can set its own list as advanced_ports)
+ADVANCED_PORTS = ["color_id", "behavior_tree", "_autoremap", "side", "offset", "offset_mm"]
+LOCK_MSG = "🔒 That is part of the match frame. Edit > Unlock the match frame to change it."
 LIVE_COLORS = {RUNNING: "#f59e0b", SUCCESS: "#16a34a", FAILURE: "#dc2626", SKIPPED: "#9ca3af"}
 
 
@@ -84,6 +90,8 @@ class MainWindow(QMainWindow):
         self.dry = DryRun()
         self._dry_done = False
         self._export_seen: Optional[str] = None
+        self.frame_unlocked = False
+        self.advanced_ports = list(ADVANCED_PORTS)
         self._build_ui()
         self._build_actions()
         self._restore_layout()
@@ -178,9 +186,46 @@ class MainWindow(QMainWindow):
         top = QWidget()
         tl = QVBoxLayout(top)
         tl.setContentsMargins(4, 4, 4, 0)
+        self.steps_list = QListWidget()
+        self.steps_list.setDragDropMode(QAbstractItemView.InternalMove)
+        self.steps_list.setDefaultDropAction(Qt.MoveAction)
+        self.steps_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.steps_list.setToolTip("The strategy, one line per step. Drag to reorder; "
+                                   "the Tree tab shows everything")
+        self.steps_list.itemSelectionChanged.connect(self._on_steps_selection)
+        self.steps_list.model().rowsMoved.connect(lambda *_: QTimer.singleShot(0, self._on_steps_reordered))
+        for a in self.tree.actions():
+            self.steps_list.addAction(a)
+        self.mission_tabs = QTabWidget()
+        self.mission_tabs.addTab(self.steps_list, "Steps")
+        self.mission_tabs.addTab(self.tree, "Tree")
+        self.mission_tabs.setCurrentIndex(settings().value("mission_tab", 0, int))
+        self.mission_tabs.currentChanged.connect(lambda i: settings().setValue("mission_tab", i))
+        self.problems = QListWidget()
+        self.problems.setMaximumHeight(110)
+        self.problems.setWordWrap(True)
+        self.problems.itemClicked.connect(self._on_diag_click)
+        self.problems.itemDoubleClicked.connect(lambda it: self.fix_problem(it))
+        self.fix_btn = QPushButton("Fix it")
+        self.fix_btn.setToolTip("Apply the fix of the selected problem (Ctrl+Z undoes it)")
+        self.fix_btn.clicked.connect(lambda: self.fix_problem(self.problems.currentItem()))
+        self.fix_all_btn = QPushButton("Fix all")
+        self.fix_all_btn.clicked.connect(self.fix_all)
+        self.problems.currentItemChanged.connect(lambda *_: self._update_fix_btn())
+        self.problems_box = QWidget()
+        pl = QVBoxLayout(self.problems_box)
+        pl.setContentsMargins(0, 0, 0, 0)
+        self.problems_title = QLabel()
+        prow = QHBoxLayout()
+        prow.addWidget(self.problems_title, 1)
+        prow.addWidget(self.fix_btn)
+        prow.addWidget(self.fix_all_btn)
+        pl.addLayout(prow)
+        pl.addWidget(self.problems)
         tl.addWidget(self.time_label)
         tl.addWidget(hint)
-        tl.addWidget(self.tree)
+        tl.addWidget(self.mission_tabs)
+        tl.addWidget(self.problems_box)
         tl.addLayout(btns)
         mission = QSplitter(Qt.Vertical)
         mission.addWidget(top)
@@ -283,6 +328,7 @@ class MainWindow(QMainWindow):
         act(f, "New Eurobot project", self.new_eurobot_project, QKeySequence.New,
             "The 2027 table, team libraries, positions and the tactic skeleton")
         act(f, "New empty project", self.new_project)
+        act(f, "Start screen…", self.start_screen)
         act(f, "Open project…", self.open_project_dialog, QKeySequence.Open)
         self.recent_menu = f.addMenu("Open recent")
         act(f, "Save project", self.save_project, QKeySequence.Save)
@@ -310,6 +356,11 @@ class MainWindow(QMainWindow):
         for a in self.tree.actions():
             e.addAction(a)
         act(e, "Save selection as block…", self.save_block_dialog)
+        self.unlock_act = act(e, "Unlock the match frame", lambda: None,
+                              tip="Allow moving and deleting GetColor, Reset, Start, the timer… "
+                                  "(everything outside the 'strategy' Sequence)")
+        self.unlock_act.setCheckable(True)
+        self.unlock_act.toggled.connect(self._set_unlocked)
         e.addSeparator()
         act(e, "Rename tree…", self._rename_tree)
         act(e, "Common port values…", self._edit_port_defaults)
@@ -322,6 +373,11 @@ class MainWindow(QMainWindow):
         self.mirror_act.setChecked(settings().value("show_mirror", False, bool))
         self.mirror_act.toggled.connect(lambda on: (settings().setValue("show_mirror", on), self._draw_map()))
         act(v, "Fit map", lambda: self.map.fit(), "F", ic="fit")
+        self.advanced_act = act(v, "Show advanced ports", lambda: None, "Ctrl+Shift+A",
+                                "Also show ports most strategies never change (color_id, side, offset…)")
+        self.advanced_act.setCheckable(True)
+        self.advanced_act.setChecked(settings().value("advanced", False, bool))
+        self.advanced_act.toggled.connect(lambda on: (settings().setValue("advanced", on), self.refresh()))
         v.addSeparator()
         for d in (self.mission_dock, self.rules_dock, self.xml_dock, self.palette_dock):
             v.addAction(d.toggleViewAction())
@@ -356,6 +412,10 @@ class MainWindow(QMainWindow):
                             "on the map and in the mission tree", "live")
         self.stop_live_act = act(r, "Stop live view / dry run", self.stop_live, "Shift+F7")
         self.stop_live_act.setEnabled(False)
+
+        h = mb.addMenu("&Help")
+        act(h, "User guide", self.open_guide, QKeySequence.HelpContents)
+        act(h, "Start screen…", self.start_screen)
 
         tb = self.addToolBar("Tools")
         tb.setObjectName("tools")
@@ -502,6 +562,7 @@ class MainWindow(QMainWindow):
             self.live_status = mission_status(self._live_raw, self.live_map)
         if tree:
             self._fill_tree()
+            self._fill_steps()
         if inspector:
             self._fill_inspector()
         self._fill_rules()
@@ -538,6 +599,7 @@ class MainWindow(QMainWindow):
             it = QListWidgetItem(("⛔ " if d.level == "error" else "⚠ ") + d.message)
             it.setData(Qt.UserRole, d.uid)
             self.diag_list.addItem(it)
+        self._fill_problems()
         n_err = len(self.last_result.errors)
         n_warn = len(self.last_result.diagnostics) - n_err
         self.xml_dock.setWindowTitle(f"XML ({n_err}⛔ {n_warn}⚠)" if self.last_result.diagnostics else "XML")
@@ -552,6 +614,7 @@ class MainWindow(QMainWindow):
         step_no = {s.uid: i for i, s in enumerate(mission.spatial_steps(), start=1)}
         items: dict[str, QTreeWidgetItem] = {}
         lim = self.project.timing.match_seconds
+        frame = frame_uids(mission)
 
         def add(node: AnyNode, parent_item) -> None:
             label = node.node_id
@@ -564,7 +627,10 @@ class MainWindow(QMainWindow):
                     label += f"  @ {node.location.ref_id}"
             if node.name:
                 label += f'  "{node.name}"'
-            ports = " ".join(f"{k}={v}" for k, v in node.ports.items())
+            shown = {k: v for k, v in node.ports.items() if self._show_port(k)}
+            ports = " ".join(f"{k}={v}" for k, v in shown.items())
+            if node.uid in frame and not self.frame_unlocked:
+                label = "🔒 " + label
             st = self.times.get(node.uid)
             tcol = f"{st.end:.1f}" if st and (st.seconds > 0 or node.uid in step_no) else ""
             it = QTreeWidgetItem([label, tcol, ports])
@@ -648,7 +714,13 @@ class MainWindow(QMainWindow):
         poi_ids = [p.id for p in self.project.rules.pois]
         bb_keys = self._bb_keys()
         sp = spatial_ports(node.node_id, names, self.project.bindings)
+        auto = node.ports.get("_autoremap", "").lower() == "true"
+        # with _autoremap an empty SubTree port takes the blackboard entry of the same name
+        hidden = [n for n in names if not self._show_port(n)
+                  or (auto and not self.advanced_act.isChecked() and not node.ports.get(n))]
         for pname in names:
+            if pname in hidden:
+                continue
             p = m.port(pname) if m else None
             value = node.ports.get(pname, "")
             placeholder = ""
@@ -665,6 +737,14 @@ class MainWindow(QMainWindow):
             if pname in sp:
                 lab += "  📍"
             self.inspector.addRow(lab, ed)
+        if hidden:
+            more = QLabel(f"<i>{len(hidden)} advanced port(s) hidden: {', '.join(hidden)} "
+                          "(View > Show advanced ports)</i>")
+            more.setWordWrap(True)
+            self.inspector.addRow(more)
+        if node.uid in frame_uids(self.project.mission) and not self.frame_unlocked:
+            self.inspector.addRow(QLabel("🔒 Part of the match frame: its ports can change, "
+                                         "it can't be moved or deleted."))
         if m is None or m.type == NodeType.SUBTREE:
             add_port = QPushButton("Add port / remap…")
             add_port.clicked.connect(lambda _=False, u=node.uid: self._add_port(u))
@@ -724,6 +804,125 @@ class MainWindow(QMainWindow):
         menu.addAction("Save as block…", self.save_block_dialog)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
+    # -- simple mode: steps list, advanced ports, the locked frame ----------------
+    def _show_port(self, name: str) -> bool:
+        return self.advanced_act.isChecked() or name not in self.advanced_ports
+
+    def _set_unlocked(self, on: bool) -> None:
+        self.frame_unlocked = on
+        self.refresh()
+
+    def _blocked(self, uids) -> bool:
+        """True (and says why) if one of the nodes is part of the locked match frame."""
+        if self.frame_unlocked:
+            return False
+        if set(uids) & frame_uids(self.project.mission):
+            self.statusBar().showMessage(LOCK_MSG, 8000)
+            return True
+        return False
+
+    def _fill_steps(self) -> None:
+        lst = self.steps_list
+        lst.blockSignals(True)
+        lst.clear()
+        steps = plan_steps(self.project.mission)
+        lim = self.project.timing.match_seconds
+        for i, node in enumerate(steps, start=1):
+            end = max((self.times[n.uid].end for n, _, _ in _walk(node) if n.uid in self.times), default=None)
+            text = f"{i}.  {describe(node)}"
+            it = QListWidgetItem(text + (f"   ⏱ {end:.1f} s" if end is not None else ""))
+            it.setData(Qt.UserRole, node.uid)
+            if end is not None:
+                it.setForeground(QBrush(time_color(end, lim)))
+                it.setToolTip(f"{node.node_id}: ends at about {end:.1f} s of {lim:.0f} s")
+            lst.addItem(it)
+            if any(n.uid in self.selected for n, _, _ in _walk(node)):
+                it.setSelected(True)
+        if not steps:
+            it = QListWidgetItem("Click a point on the table to add the first step.")
+            it.setFlags(Qt.NoItemFlags)
+            lst.addItem(it)
+        lst.blockSignals(False)
+        self._paint_live_steps()
+
+    def _on_steps_selection(self) -> None:
+        uids = [it.data(Qt.UserRole) for it in self.steps_list.selectedItems() if it.data(Qt.UserRole)]
+        if uids:
+            self.selected = uids
+            self._fill_tree()
+            self._fill_inspector()
+            self._draw_map()
+
+    def _on_steps_reordered(self) -> None:
+        order = [self.steps_list.item(i).data(Qt.UserRole) for i in range(self.steps_list.count())]
+        container = strategy_node(self.project.mission) or self.project.mission.root
+        by_uid = {c.uid: c for c in container.children}
+        if sorted(order) != sorted(by_uid) or order == [c.uid for c in container.children]:
+            return
+        self.snapshot()
+        container.children = [by_uid[u] for u in order]
+        self.refresh()
+
+    def _fill_problems(self) -> None:
+        self.problems.clear()
+        diags = self.last_result.diagnostics if self.last_result else []
+        for d in diags:
+            it = QListWidgetItem(("⛔ " if d.level == "error" else "⚠ ") + d.message
+                                 + (f"   → {d.fix_label}" if d.fix_label else ""))
+            it.setData(Qt.UserRole, d.uid)
+            it.setData(Qt.UserRole + 1, d.model_dump_json())
+            self.problems.addItem(it)
+        n_err = sum(d.level == "error" for d in diags)
+        self.problems_box.setVisible(bool(diags))
+        self.problems_title.setText(f"<b>{n_err} problem(s)</b> BT.CPP would refuse, "
+                                    f"{len(diags) - n_err} warning(s). Click one to see it."
+                                    if diags else "")
+        self.fix_all_btn.setEnabled(any(d.fix and not d.fix.startswith("edit_port") for d in diags))
+        self._update_fix_btn()
+
+    def _update_fix_btn(self) -> None:
+        it = self.problems.currentItem()
+        d = self._diag(it)
+        self.fix_btn.setEnabled(bool(d and d.fix))
+        self.fix_btn.setText(d.fix_label if d and d.fix_label else "Fix it")
+
+    @staticmethod
+    def _diag(item):
+        from ..core.compiler import Diagnostic
+        if item is None or not item.data(Qt.UserRole + 1):
+            return None
+        return Diagnostic.model_validate_json(item.data(Qt.UserRole + 1))
+
+    def fix_problem(self, item) -> bool:
+        d = self._diag(item)
+        if d is None or not d.fix:
+            return False
+        if d.fix.startswith("edit_port:"):
+            self.select(d.uid)
+            self.mission_dock.raise_()
+            self.statusBar().showMessage(f"Fill in '{d.fix.split(':', 1)[1]}' below", 6000)
+            return False
+        before = self.project.model_dump_json()
+        if not apply_fix(self.project.mission, d):
+            return False
+        self._commit(before, None)
+        self.statusBar().showMessage(f"Fixed: {d.fix_label} (Ctrl+Z undoes)", 6000)
+        return True
+
+    def fix_all(self) -> int:
+        before = self.project.model_dump_json()
+        done = 0
+        for _ in range(50):  # fixes can change the list: redo the checks each time
+            res = compile_mission(self.project.mission, self.palette, models="none", rules=self.project.rules)
+            d = next((d for d in res.diagnostics if d.fix and not d.fix.startswith("edit_port")), None)
+            if d is None or not apply_fix(self.project.mission, d):
+                break
+            done += 1
+        if done:
+            self._commit(before, None)
+            self.statusBar().showMessage(f"Applied {done} fix(es) (Ctrl+Z undoes them all)", 6000)
+        return done
+
     # -- mission edits --------------------------------------------------------
     def _commit(self, before: str, select_uid: Optional[str]) -> None:
         """Record an edit that was done in place (``before`` = the JSON before it)."""
@@ -734,9 +933,18 @@ class MainWindow(QMainWindow):
         self.selected = [select_uid] if select_uid else []
         self.refresh()
 
+    def _insert_target(self) -> Optional[str]:
+        """Where new steps go: the selection, but never into the locked frame
+        (then the end of the strategy)."""
+        t = self._target_uid()
+        strat = strategy_node(self.project.mission)
+        if strat is not None and not self.frame_unlocked and (t is None or t in frame_uids(self.project.mission)):
+            return strat.uid
+        return t
+
     def add_leaf(self, step: AnyNode) -> None:
         self.snapshot()
-        self.project.mission.insert(step, self._target_uid())
+        self.project.mission.insert(step, self._insert_target())
         self.selected = [step.uid]
         self.refresh()
 
@@ -751,6 +959,8 @@ class MainWindow(QMainWindow):
     def add_block(self, name: str, ctx: Optional[ClickContext], heading_deg: Optional[float] = None) -> AnyNode:
         block = next(b for b in self.project.blocks if b.name == name)
         node = instantiate(block, ctx, heading_deg, self.project.bindings.precision)
+        if not node.name:
+            node.name = block.name  # the Steps list reads "Pick material at M6"
         self.add_leaf(node)
         return node
 
@@ -779,6 +989,11 @@ class MainWindow(QMainWindow):
             self.add_leaf(make_node(self.palette.get(node_id), self.project.bindings))
 
     def _on_tree_moved(self, uid: str, target: str, where: str) -> None:
+        strat = strategy_node(self.project.mission)
+        into_strategy = strat is not None and where == "into" and target == strat.uid
+        if self._blocked([uid]) or (not into_strategy and self._blocked([target])):
+            self.refresh()
+            return
         before = self.project.model_dump_json()
         if self.project.mission.relocate(uid, target, where):
             self._commit(before, uid)
@@ -801,6 +1016,8 @@ class MainWindow(QMainWindow):
         return len(nodes)
 
     def cut_selected(self) -> None:
+        if self._blocked(self.selected):
+            return
         if self.copy_selected():
             self.delete_selected()
 
@@ -895,6 +1112,8 @@ class MainWindow(QMainWindow):
         defaults = {p.name: p.default for p in m.ports if p.default is not None} if m else {}
         wrapper = (ControlNode if m and m.type == NodeType.CONTROL else DecoratorNode)(
             node_id=node_id, ports=defaults)
+        if self._blocked(self.selected):
+            return
         before = self.project.model_dump_json()
         if not self.project.mission.wrap(list(self.selected), wrapper):
             QMessageBox.information(self, "Wrap", "The selected nodes must share the same parent.")
@@ -906,6 +1125,8 @@ class MainWindow(QMainWindow):
         node, parent = self.project.mission.find(uid) if uid else (None, None)
         if not isinstance(node, (ControlNode, DecoratorNode)) or not isinstance(parent, ControlNode):
             return
+        if self._blocked([uid]):
+            return
         self.snapshot()
         i = parent.children.index(node)
         parent.children[i:i + 1] = children_of(node)
@@ -913,7 +1134,7 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def delete_selected(self) -> None:
-        if not self.selected:
+        if not self.selected or self._blocked(self.selected):
             return
         self.snapshot()
         for u in list(self.selected):
@@ -923,7 +1144,7 @@ class MainWindow(QMainWindow):
 
     def move_selected(self, delta: int) -> None:
         uid = self._target_uid()
-        if uid:
+        if uid and not self._blocked([uid]):
             before = self.project.model_dump_json()
             if self.project.mission.move(uid, delta):
                 self._commit(before, uid)
@@ -1021,7 +1242,8 @@ class MainWindow(QMainWindow):
                   ignore_pois: bool = False) -> None:
         """Put a placed step somewhere else (world metres); its map-bound ports follow."""
         node, _ = self.project.mission.find(uid)
-        if not isinstance(node, LeafNode):
+        if not isinstance(node, LeafNode) or self._blocked([uid]):
+            self._draw_map()
             return
         ctx = self.context_at(x, y, ignore_pois=ignore_pois)
         theta = theta_deg if theta_deg is not None else (node.location.theta_deg if node.location else None)
@@ -1214,6 +1436,7 @@ class MainWindow(QMainWindow):
     def preflight_ok(self, cfg: SimTestConfig, xml: str) -> bool:
         """Tick the tree once in BT.CPP with stand-ins before starting the sim."""
         from .. import btcpp_check
+        self._prepare_checker()
         bt_dir = cfg.tactic_path.parent
         libs = [bt_dir / "Automation_library.xml", bt_dir / "SubTrees_library.xml"]
         QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -1334,7 +1557,25 @@ class MainWindow(QMainWindow):
         self.live_label.setToolTip(f"{getattr(self, '_live_state', '')}\n{matched} mission nodes matched "
                                    "to the running tree")
 
+    def _paint_live_steps(self) -> None:
+        container = strategy_node(self.project.mission) or self.project.mission.root
+        by_uid = {c.uid: c for c in container.children}
+        for i in range(self.steps_list.count()):
+            item = self.steps_list.item(i)
+            node = by_uid.get(item.data(Qt.UserRole))
+            if node is None:
+                continue
+            sts = [self.live_status[n.uid] for n, _, _ in _walk(node) if n.uid in self.live_status]
+            st = RUNNING if RUNNING in sts else self.live_status.get(node.uid, sts[0] if sts else None)
+            if st is None or base_status(st) not in LIVE_COLORS:
+                item.setBackground(QBrush())
+            else:
+                c = QColor(LIVE_COLORS[base_status(st)])
+                c.setAlpha(60 if st >= 10 else 140)
+                item.setBackground(QBrush(c))
+
     def _paint_live_tree(self) -> None:
+        self._paint_live_steps()
         it = QTreeWidgetItemIterator(self.tree)
         while it.value():
             item = it.value()
@@ -1349,6 +1590,20 @@ class MainWindow(QMainWindow):
                 item.setToolTip(1, item.toolTip(1).split("\nlive: ")[0] + f"\nlive: {status_text(st)}")
             it += 1
 
+    def _prepare_checker(self) -> None:
+        """The first check compiles the BT.CPP checker: say so instead of freezing silently."""
+        from .. import btcpp_check
+        if btcpp_check.needs_build():
+            self.statusBar().showMessage("Preparing the BT.CPP checker (first time only, about 30 s)…")
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            QApplication.processEvents()
+            try:
+                btcpp_check.build_checker()
+            except Exception as ex:  # noqa: BLE001  (reported by the caller's own check)
+                self.statusBar().showMessage(f"Could not build the BT.CPP checker: {ex}", 10000)
+            finally:
+                QApplication.restoreOverrideCursor()
+
     def dry_run(self) -> bool:
         """Play the mission in BT.CPP here, with a publisher the live view watches."""
         res = compile_mission(self.project.mission, self.palette, models=self.project.export.models,
@@ -1357,6 +1612,7 @@ class MainWindow(QMainWindow):
             msg = "\n".join(f"• {d.message}" for d in res.errors[:12])
             QMessageBox.warning(self, "Dry run", f"Fix these first, BT.CPP would refuse the tree:\n{msg}")
             return False
+        self._prepare_checker()
         speed = settings().value("dry_speed", 1, int) or 1
         dm = dry_mission(self.project.mission, self.times, self.project.timing, self.palette, speed)
         xml = compile_mission(dm, self.palette, models=self.project.export.models, rules=self.project.rules).xml
@@ -1466,11 +1722,14 @@ class MainWindow(QMainWindow):
     def _load_rules_file(self) -> bool:
         rp = self._rules_path()
         if rp is None:
+            self.advanced_ports = list(ADVANCED_PORTS)
             self.rules_src_label.setText("Rules are kept in this project (File > Use rules file… to take "
                                          "them from the robot repo instead).")
             return False
         try:
             notes = apply_rules_file(self.project.rules, rp, self.project.mission.spatial_steps())
+            rf = RulesFile.load(rp)
+            self.advanced_ports = list(rf.advanced_ports) if rf.advanced_ports is not None else list(ADVANCED_PORTS)
         except Exception as ex:  # noqa: BLE001  (bad YAML while someone is typing)
             self.rules_src_label.setText(f"<b>⚠ {rp.name}:</b> {ex}<br>Using the rules from before.")
             return False
@@ -1592,6 +1851,45 @@ class MainWindow(QMainWindow):
         self._undo.clear()
         self._redo.clear()
         self._dirty = False
+
+    def open_guide(self) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        guide = Path(__file__).resolve().parents[2] / "docs" / "USER_GUIDE.md"
+        if guide.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(guide)))
+        else:
+            QDesktopServices.openUrl(QUrl("https://github.com/Marianthi5/Point2BT/blob/main/docs/USER_GUIDE.md"))
+
+    def start_screen(self, first: bool = False) -> Optional[tuple[str, str]]:
+        """Show the start screen and do what was picked. Returns the choice."""
+        from .start import StartScreen
+        if not first and not self._confirm_discard():
+            return None
+        recent = [p for p in settings().value("recent", [], list) or [] if Path(p).exists()]
+        dlg = StartScreen(recent, eurobot.find_workspace(), self)
+        dlg.exec()
+        choice = dlg.choice
+        dlg.deleteLater()  # Qt owns it: a Python wrapper left alive crashes at exit
+        if choice is None:
+            if first and eurobot.find_workspace() is not None:
+                self._dirty = False
+                self.new_eurobot_project()
+            return None
+        kind, arg = choice
+        self._dirty = False  # already asked above
+        if kind == "eurobot":
+            self.new_eurobot_project()
+        elif kind == "open":
+            self.open_project_dialog()
+        elif kind == "recent":
+            try:
+                self.open_project(arg)
+            except Exception as ex:  # noqa: BLE001
+                QMessageBox.critical(self, "Open", f"Cannot open {arg}:\n{ex}")
+        elif kind == "empty":
+            self.new_project()
+        return choice
 
     def new_project(self) -> None:
         if self._confirm_discard():
@@ -1851,9 +2149,13 @@ def _walk(node: AnyNode):
 
 
 def startup(win: MainWindow, arg: Optional[str]) -> None:
-    """Open the argument, else the last project, else a new Eurobot project."""
+    """Open the argument, else show the start screen (or, if it is turned off,
+    the last project, else a new Eurobot project)."""
     if arg:
         win.open_project(arg)
+        return
+    if settings().value("show_start", True, bool):
+        win.start_screen(first=True)
         return
     recent = [p for p in settings().value("recent", [], list) or [] if Path(p).exists()]
     for path in recent[:1]:

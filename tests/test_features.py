@@ -101,7 +101,7 @@ def test_nav2_timing_and_new_eurobot_project():
     proj, strategy = eurobot.new_project(EUROBOT_WS)
     pal = proj.build_palette()
     errs = [d.message for d in compile_mission(proj.mission, pal, rules=proj.rules).errors]
-    assert errs == ['Sequence "strategy": a control node needs at least one child (click the map to add steps)']
+    assert errs == ['Sequence "strategy" is empty: click the table to add the first step']
     # B1 sits where the upright picture shows it: left side, middle
     meta = proj.load_map()
     px, py = meta.world_to_pixel(*eurobot.table_to_map(0.25, 1.0))

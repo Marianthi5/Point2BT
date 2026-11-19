@@ -3,8 +3,17 @@
 Plan a robot mission by clicking on the map, and get a **BehaviorTree.CPP v4
 XML** that `robot_bt_executor` runs and that FastTick / Groot2 open.
 
-- **Eurobot-first:** with no file given it opens your last project, or a new
-  Eurobot 2027 project: the upright table, the team libraries, every point of
+**New here? Read the [user guide](docs/USER_GUIDE.md)** (10 minutes, with pictures).
+Install with `./install.sh`, then start **Point2BT** from the app menu.
+
+- **Start screen:** new Eurobot strategy, open, recent files, and the three steps
+  to get going. **Steps list:** the strategy in plain words ("Pick material at
+  M6 ⏱ 6.9 s"), drag to reorder; the Tree tab has the full tree. The match frame
+  around the steps is 🔒 locked (Edit > Unlock the match frame), and rarely-changed
+  ports are hidden (View > Show advanced ports). Problems show under the list with
+  **Fix it** / **Fix all** buttons.
+- **Eurobot-first:** a new
+  Eurobot 2027 project has the upright table, the team libraries, every point of
   `positions.yaml`, the Nav2 speeds and the team's tactic frame (GetColor, setup
   Script, Start, a `strategy` Sequence, OutOfTime 99, all in RunOnce).
 - Draw **zones** (polygons, circles; optionally *keep out*) and place **points of
@@ -55,11 +64,18 @@ Python 3.10+ (Ubuntu 24.04: the system Python 3.12 works).
 
 ```bash
 cd ~/hmu_robotics_club/Point2BT
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install -e '.[dev]'
-.venv/bin/point2bt                                       # last project, or a new Eurobot one
+./install.sh            # .venv, the packages, the app-menu entry, the BT.CPP checker
+```
+
+Then start **Point2BT** from the app menu, or from a terminal:
+
+```bash
+.venv/bin/point2bt                                       # the start screen
 .venv/bin/point2bt examples/eurobot_2027/demo.point2bt.json
 ```
+
+`./install.sh` again after a `git pull`; `.venv/bin/python -m point2bt.install --remove`
+takes the app-menu entry away.
 
 The Eurobot workspace is found at `$EUROBOT_WS`, `~/hmu_robotics_club/Eurobot_Main_Robot_2027`
 or next to this folder. The example expects `Eurobot_Main_Robot_2027` next to this folder
@@ -191,10 +207,12 @@ point2bt/
     live.py             Groot2 protocol client (port 1667), matching the running tree to the mission
     dryrun.py           The mission with timed stand-ins, for the dry run
     rulesfile.py        Click rules from point2bt.yaml in the robot repo
+    fixes.py            Fix buttons, the locked match frame, plain step names
     project.py          .point2bt.json (paths relative to the file), export
     eurobot.py          Table frame, positions.yaml, a new Eurobot project (skeleton, blocks)
   ui/                   PySide6: main window (docks), map view, tree/palette/port widgets,
                         dialogs, launchers (FastTick, sim), themes and icons
+  install.py            App-menu entry + icon (python -m point2bt.install)
   btcpp_check.py        Runs tools/btcpp_check (load + one stand-in tick; --serve for the dry run)
 tools/btcpp_check/      C++ loader linked to BT.CPP 4
 examples/eurobot_2027/  Our robot: table map, demo project, make_demo.py

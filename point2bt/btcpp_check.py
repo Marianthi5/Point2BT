@@ -31,6 +31,12 @@ def find_prefix() -> Optional[str]:
     return None
 
 
+def needs_build() -> bool:
+    """True if the next check first compiles the checker (half a minute, once)."""
+    return not (BINARY.exists() and BINARY.stat().st_mtime >= (SRC / "btcpp_check.cpp").stat().st_mtime) \
+        and find_prefix() is not None
+
+
 def build_checker() -> Optional[Path]:
     """Path to the checker binary, building it if needed; None if BT.CPP is missing."""
     if BINARY.exists() and BINARY.stat().st_mtime >= (SRC / "btcpp_check.cpp").stat().st_mtime:

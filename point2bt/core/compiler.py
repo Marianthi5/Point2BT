@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .mission import AnyNode, ControlNode, DecoratorNode, LeafNode, Mission, children_of
 from .palette import NodeModel, NodeType, Palette
@@ -20,6 +20,8 @@ class Diagnostic(BaseModel):
     level: Literal["error", "warning"]
     message: str
     uid: Optional[str] = None
+    fix: str = Field("", description="Machine-readable fix (core.fixes), e.g. 'remove_port:foo'")
+    fix_label: str = Field("", description="Button text for the fix")
 
 
 class CompileResult(BaseModel):
@@ -138,38 +140,48 @@ def compile_mission(mission: Mission, palette: Palette, *,
 def validate(mission: Mission, palette: Palette, rules: Optional[RuleSet] = None) -> list[Diagnostic]:
     """The checks BT.CPP would fail on when it loads the tree, plus spatial warnings."""
     diags: list[Diagnostic] = []
-    err = lambda m, u: diags.append(Diagnostic(level="error", message=m, uid=u))  # noqa: E731
-    warn = lambda m, u: diags.append(Diagnostic(level="warning", message=m, uid=u))  # noqa: E731
+    def err(m, u, fix="", label=""):
+        diags.append(Diagnostic(level="error", message=m, uid=u, fix=fix, fix_label=label))
+
+    def warn(m, u, fix="", label=""):
+        diags.append(Diagnostic(level="warning", message=m, uid=u, fix=fix, fix_label=label))
 
     if not mission.tree_id:
         err("The tree has no ID", None)
     for node, _, _ in mission.walk():
         model = palette.get(node.node_id)
         if model is None:
-            err(f"{node.node_id}: not in the palette (load its TreeNodesModel)", node.uid)
+            err(f"{node.node_id}: not in the palette (load its TreeNodesModel)", node.uid,
+                "remove_node", "Remove the node")
             continue
         if isinstance(node, ControlNode):
             if model.type != NodeType.CONTROL:
                 err(f"{node.node_id} is a {model.type.value}, not a control node", node.uid)
             if not node.children:
                 label = f'{node.node_id} "{node.name}"' if node.name else node.node_id
-                err(f"{label}: a control node needs at least one child"
-                    + (" (click the map to add steps)" if node.name == "strategy" else ""), node.uid)
+                if node.name == "strategy":
+                    err(f"{label} is empty: click the table to add the first step", node.uid)
+                else:
+                    err(f"{label}: a control node needs at least one child", node.uid,
+                        "remove_node", "Remove the empty node")
         elif isinstance(node, DecoratorNode):
             if model.type != NodeType.DECORATOR:
                 err(f"{node.node_id} is a {model.type.value}, not a decorator", node.uid)
             if node.child is None:
-                err(f"{node.node_id}: a decorator needs exactly one child", node.uid)
+                err(f"{node.node_id}: a decorator needs exactly one child", node.uid,
+                    "remove_node", "Remove the empty decorator")
         elif model.type in (NodeType.CONTROL, NodeType.DECORATOR):
             err(f"{node.node_id}: a {model.type.value} node cannot be a leaf", node.uid)
 
         if model.type != NodeType.SUBTREE:
             for k in node.ports:
                 if model.port(k) is None and not k.startswith("_"):  # _skipIf, _onFailure… are BT.CPP built-ins
-                    err(f"{node.node_id}: unknown port '{k}' (BT.CPP refuses it)", node.uid)
+                    err(f"{node.node_id}: unknown port '{k}' (BT.CPP refuses it)", node.uid,
+                        f"remove_port:{k}", f"Remove '{k}'")
             for p in model.ports:
                 if p.direction == "input" and p.default is None and p.name not in node.ports:
-                    warn(f"{node.node_id}: input '{p.name}' has no value and no default", node.uid)
+                    warn(f"{node.node_id}: input '{p.name}' has no value and no default", node.uid,
+                         f"edit_port:{p.name}", f"Fill in '{p.name}'")
 
         if rules is not None and isinstance(node, LeafNode) and node.location:
             loc = node.location
@@ -237,7 +249,8 @@ def _globals_check(mission: Mission, palette: Palette) -> list[Diagnostic]:
             out.append(Diagnostic(
                 level="error", uid=node.uid,
                 message=f"{node.node_id} reads {', '.join('@' + r for r in missing)} before the tree sets "
-                        f'it: BT.CPP throws "Variable not found". Add first: Script code="{init}"'))
+                        f'it: BT.CPP throws "Variable not found". Add first: Script code="{init}"',
+                fix=f"set_globals:{init}", fix_label="Add the setup line"))
             assigned.update(missing)  # report each variable once
         assigned.update(writes)
     return out
