@@ -45,7 +45,7 @@ comes up:
 - **M** points (stones): *Pick material*.
 - **W** points (walls and the gate) and **T** points (towers): *Drop material*.
 - **Every point** also offers a plain move (*MoveAction*, *MoveToPosition*), and
-  so does the table between the points.
+  so does the table between the points. Clicks off the table picture do nothing.
 
 *Pick material* and *Drop material* are **blocks**: our full pick and drop
 sequences, placed with one click.
@@ -140,9 +140,9 @@ Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/config/point2bt.yaml
 ```yaml
 default: [MoveAction, MoveToPosition]               # every point
 points:
-  "M*": ["block:Pick material", GetMaterial]        # grab stones
-  "W*": ["block:Drop material", LeaveMaterial]      # walls and the gate
-  "T*": ["block:Drop material", LeaveMaterial]      # towers
+  "M*": ["block:Pick material"]       # grab stones
+  "W*": ["block:Drop material"]       # walls and the gate
+  "T*": ["block:Drop material"]       # towers
 ```
 
 - Change it and save. Point2BT picks the change up right away, even while it is

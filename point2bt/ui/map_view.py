@@ -80,12 +80,13 @@ class MapView(QGraphicsView):
     stepClicked = Signal(str)                      # uid
     stepMoved = Signal(str, float, float)          # uid, new pixel position
     stepHeading = Signal(str, float)               # uid, heading (world radians)
+    outsideMap = Signal()                          # a click/drop off the map picture
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setScene(QGraphicsScene(self))
         self.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-        self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
+        self.setTransformationAnchor(QGraphicsView.NoAnchor)  # wheelEvent keeps the cursor point
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
         self.setDragMode(QGraphicsView.NoDrag)
         # No scrollbars: showing/hiding them on a fit resizes the view and re-fits forever.
@@ -315,7 +316,13 @@ class MapView(QGraphicsView):
         cur = self.transform().m11()
         if 0.01 < cur * f < 200:
             self._auto_fit = False
+            at = e.position()
+            before = self.mapToScene(at.toPoint())
             self.scale(f, f)
+            # scroll so the point under the cursor stays under it
+            d = self.mapFromScene(before) - at.toPoint()
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() + d.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() + d.y())
 
     def mousePressEvent(self, e) -> None:
         if e.button() == Qt.MiddleButton or (e.button() == Qt.LeftButton and e.modifiers() & Qt.ControlModifier):
@@ -326,6 +333,10 @@ class MapView(QGraphicsView):
         if self.meta is None:
             return
         s = self.mapToScene(e.position().toPoint())
+        if e.button() == Qt.LeftButton and not self.inside(s) and not (
+                self.mode == Mode.PLAN and self.step_at(e.position())):
+            self.outsideMap.emit()  # the table is the only place a step, zone or point can go
+            return
         if e.button() == Qt.LeftButton:
             if self.mode == Mode.POLYGON:
                 self._poly.append((s.x(), s.y()))
@@ -400,6 +411,8 @@ class MapView(QGraphicsView):
             elif heading:
                 ang_img = math.atan2(s.y() - p0.y(), s.x() - p0.x())
                 self.stepHeading.emit(uid, -ang_img + self.meta.origin[2])
+            elif not self.inside(s):
+                self.outsideMap.emit()
             else:
                 self.stepMoved.emit(uid, s.x(), s.y())
             return
@@ -419,6 +432,10 @@ class MapView(QGraphicsView):
                 ang_img = math.atan2(s.y() - p0.y(), s.x() - p0.x())
                 heading = -ang_img + self.meta.origin[2]
             self.planClicked.emit(p0.x(), p0.y(), heading, e.globalPosition().toPoint())
+
+    def inside(self, s: QPointF) -> bool:
+        """Is a scene point on the map picture?"""
+        return self._pixmap_item is not None and self._pixmap_item.boundingRect().contains(s)
 
     def step_at(self, view_pos) -> Optional[str]:
         """The step marker under a view position (last drawn wins)."""

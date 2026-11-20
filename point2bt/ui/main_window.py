@@ -126,6 +126,8 @@ class MainWindow(QMainWindow):
         self.map.stepClicked.connect(self._on_step_clicked)
         self.map.stepMoved.connect(self._on_step_moved)
         self.map.stepHeading.connect(self._on_step_heading)
+        self.map.outsideMap.connect(lambda: self.statusBar().showMessage(
+            "That is off the table: steps, zones and points go on the map only", 4000))
         self.setCentralWidget(self.map)
 
         # -- mission ------------------------------------------------------------
@@ -307,7 +309,9 @@ class MainWindow(QMainWindow):
             if w is None:
                 menu.addSeparator()
             else:
-                menu.addAction(w, lambda w=w: self.wrap_selected(w))
+                a = QAction(w, menu)
+                a.triggered.connect(lambda _=False, w=w: self.wrap_selected(w))
+                menu.addAction(a)
         return menu
 
     def _build_actions(self) -> None:
@@ -474,7 +478,7 @@ class MainWindow(QMainWindow):
         self.recent_menu.clear()
         recent = [p for p in settings().value("recent", [], list) or [] if Path(p).exists()]
         for p in recent:
-            self.recent_menu.addAction(Path(p).name, lambda p=p: self._open_recent(p)).setToolTip(p)
+            _menu_action(self.recent_menu, Path(p).name, lambda p=p: self._open_recent(p)).setToolTip(p)
         self.recent_menu.setEnabled(bool(recent))
 
     def _remember(self, path: Path) -> None:
@@ -794,14 +798,14 @@ class MainWindow(QMainWindow):
 
     def _tree_menu(self, pos) -> None:
         menu = QMenu(self)
-        menu.addAction("Add node…", self.add_node_dialog)
+        _menu_action(menu, "Add node…", self.add_node_dialog)
         menu.addMenu(self._wrap_menu(menu)).setText("Wrap in")
-        menu.addAction("Unwrap", self.unwrap_selected)
+        _menu_action(menu, "Unwrap", self.unwrap_selected)
         menu.addSeparator()
         for a in self.tree.actions():
             menu.addAction(a)
         menu.addSeparator()
-        menu.addAction("Save as block…", self.save_block_dialog)
+        _menu_action(menu, "Save as block…", self.save_block_dialog)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
 
     # -- simple mode: steps list, advanced ports, the locked frame ----------------
@@ -1095,7 +1099,7 @@ class MainWindow(QMainWindow):
         if not entry or block_name(entry) is None:
             return
         menu = QMenu(self)
-        menu.addAction(f"Delete block '{block_name(entry)}'", lambda: self.delete_block(block_name(entry)))
+        _menu_action(menu, f"Delete block '{block_name(entry)}'", lambda: self.delete_block(block_name(entry)))
         menu.exec(self.node_palette.tree.viewport().mapToGlobal(pos))
 
     def delete_block(self, name: str) -> None:
@@ -2137,6 +2141,14 @@ class MainWindow(QMainWindow):
         self._watch()
         self.statusBar().showMessage(f"Exported {', '.join(str(p) for p in out)}", 6000)
         return out[0]
+
+
+def _menu_action(menu: QMenu, text: str, slot) -> QAction:
+    """menu.addAction(text, slot) without PySide's overload guessing (it can pick a stale object)."""
+    a = QAction(text, menu)
+    a.triggered.connect(lambda *_: slot())
+    menu.addAction(a)
+    return a
 
 
 def _walk(node: AnyNode):

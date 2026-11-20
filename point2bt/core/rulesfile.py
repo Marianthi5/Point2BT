@@ -108,7 +108,7 @@ free_space: [MoveAction, WaitDistance, ServoController, UpdatePositionFromCTD]
 advanced_ports: [color_id, behavior_tree, _autoremap, side, offset, offset_mm]
 
 points:
-  "M*": ["block:Pick material", GetMaterial]      # grab stones
-  "W*": ["block:Drop material", LeaveMaterial]    # walls and the gate
-  "T*": ["block:Drop material", LeaveMaterial]    # towers
+  "M*": ["block:Pick material"]    # grab stones
+  "W*": ["block:Drop material"]    # walls and the gate
+  "T*": ["block:Drop material"]    # towers
 """

@@ -58,6 +58,21 @@ FastTick is an editor and debugger, not a runtime. Point2BT writes the same
 format FastTick saves (`BTCPP_format="4"`, one attribute per line), so a tree can
 go back and forth between the two.
 
+## Status
+
+- **Works and is tested:** everything above, by 75 automated tests (core, the window
+  offscreen, the Eurobot workspace, the real BehaviorTree.CPP 4). A tree made here
+  ran in the Gazebo sim through `set_tactic` (headless run, 2026-11-16). The dry
+  run and the live view were checked against BT.CPP's own Groot2 publisher.
+- **Not tried yet:** Watch live against the real sim or robot executor, and a
+  Point2BT tactic on the robot.
+- **Waiting on the robot side:** the wall / tower / gate nodes. When they exist, they
+  go into `custom_btcpp/config/point2bt.yaml`; Point2BT needs no change.
+
+To work on Point2BT: `./install.sh`, then `QT_QPA_PLATFORM=offscreen .venv/bin/python
+-m pytest -q` must stay green. The code map is under [Files](#files). `core/` has no
+Qt and is where the logic lives.
+
 ## Install and run
 
 Python 3.10+ (Ubuntu 24.04: the system Python 3.12 works).
@@ -134,7 +149,7 @@ those libraries and the node models.
 
 Which actions each table point offers is set in
 `custom_btcpp/config/point2bt.yaml` (Eurobot repo), not in Point2BT. For example
-`"M*": ["block:Pick material", GetMaterial]`, plus `default` (every point) and
+`"M*": ["block:Pick material"]`, plus `default` (every point) and
 `free_space`. The file also names `positions.yaml`. Point2BT reads both when a
 project opens and again whenever either one is saved. Steps on a point that moved
 follow it. Projects inside the Eurobot workspace find the file by themselves; any
