@@ -19,9 +19,9 @@ cd ~/hmu_robotics_club/Point2BT
 This sets up Point2BT, adds **Point2BT** to the app menu and prepares the
 BehaviorTree.CPP checker. Run the same command again after a `git pull`.
 
-You also need the robot workspace `Eurobot_Main_Robot_2027` next to the Point2BT
-folder in `~/hmu_robotics_club/` (or set `EUROBOT_WS` to where it is). ROS 2 Jazzy
-gives the dry run and the checks the BT.CPP they need.
+You also need the robot workspace (`Eurobot_Main_Robot_2027`) next to the Point2BT
+folder in `~/hmu_robotics_club/`. Point2BT finds it by its `point2bt.yaml` (section 8).
+ROS 2 Jazzy gives the dry run and the checks the BT.CPP they need.
 
 ## 2. Start
 
@@ -30,8 +30,9 @@ comes up:
 
 ![Start screen](guide/start.png)
 
-- **New Eurobot strategy**: the 2027 table with all our named points, our nodes,
-  and the fixed start of every match already in place.
+- **New strategy**: on the workspace chosen under it (ours: *HMU main robot,
+  Eurobot 2027*). You get the table with all our named points, our nodes, and the
+  fixed start of every match already in place.
 - **Open a project…** or double-click a recent one.
 - Untick *Show this window at start* to go straight to your last project. Bring the
   window back with **File > Start screen…**.
@@ -131,30 +132,34 @@ it there and save: Point2BT loads the change by itself, and the steps keep their
 place on the map. If you also changed something in Point2BT since the export, it
 asks which one to keep. Ctrl+Z goes back.
 
-## 8. Changing what the table offers (`point2bt.yaml`)
+## 8. Changing things: the workspace profile (`point2bt.yaml`)
 
-What each point allows is **not** set in Point2BT. It is in the robot repo:
+Point2BT itself has nothing about our robot in it. Everything comes from three files
+in the robot repo, next to each other:
 
 ```
-Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/config/point2bt.yaml
+Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/config/
+├── point2bt.yaml          the profile: files, points, rules, match, timing, sim
+├── point2bt_frame.xml     the start of every match (open and edit it in FastTick)
+└── point2bt_blocks.xml    the blocks, like Pick material (edit them in FastTick too)
 ```
 
-```yaml
-default: [MoveAction, MoveToPosition]               # every point
-points:
-  "M*": ["block:Pick material"]       # grab stones
-  "W*": ["block:Drop material"]       # walls and the gate
-  "T*": ["block:Drop material"]       # towers
-```
+Change a file and save it. Point2BT picks the change up right away, even while it
+is open. The **Rules** tab shows which profile is in use, or the error if the file
+has a typo (then the old values stay). Common changes:
 
-- Change it and save. Point2BT picks the change up right away, even while it is
-  open. The **Rules** tab shows where the rules come from, or the error if the
-  file has a typo (then the old rules stay).
-- `*` matches anything, so `"W[1-5]"` means W1 to W5 only.
-- A new node (say `PlaceTower`) only has to be in `node_library.xml`. Then write
-  its name in this file.
-- The named points themselves come from `positions/config/positions.yaml`. When
-  a point moves there, the steps on it move too.
+| To change | Edit |
+|---|---|
+| What a point offers | `points:` in point2bt.yaml, e.g. `"M*": ["block:Pick material"]`. `*` matches anything; `"W[1-5]"` means W1 to W5 only |
+| What every point offers / the empty table offers | `default:` / `free_space:` |
+| A new node (say `PlaceTower`) | Put it in `node_library.xml`, then write its name in `points:` |
+| A new block | Add a `<BehaviorTree ID="My block">` to point2bt_blocks.xml; use `$poi` (or `$x`, `$y`, `$theta_deg`) where the clicked point goes |
+| How every match starts | point2bt_frame.xml (keep the `<Sequence name="strategy"/>`) |
+| Start point, match length, the yellow mirror line | `match:` |
+| A point's position | `positions/config/positions.yaml` (steps on it move too) |
+| Times in the estimate | `node_seconds:` (fixed time per node); speeds come from `nav2_params.yaml` |
+| How the sim test starts | `sim:` |
+| Next year's table or another robot | Copy the three files to that workspace and change the paths, the map and the rules. Point2BT doesn't change |
 
 ## 9. Keys
 
@@ -174,7 +179,7 @@ points:
 
 | | |
 |---|---|
-| *New Eurobot strategy* is greyed out | The robot workspace was not found. Put it in `~/hmu_robotics_club/` or set `EUROBOT_WS`. |
+| The workspace isn't in the list | Point2BT looks for `point2bt.yaml` next to its own folder. Pick *Other workspace…* and choose the file, or set `POINT2BT_WORKSPACES`. |
 | The menu at a point has the wrong actions | Edit `point2bt.yaml` (section 8). |
 | A time looks wrong | Edit > Project settings: speeds (read from `nav2_params.yaml`), fixed time per node, start point. |
 | Dry run says BT.CPP is missing | Install ROS 2 Jazzy (it brings BT.CPP 4), then run `./install.sh` again. |

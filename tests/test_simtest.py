@@ -1,27 +1,9 @@
 from lxml import etree
 
 from point2bt.core.mission import LeafNode, Mission
-from point2bt.core.simtest import (SimTestConfig, commands_text, find_ws, problems, runner_script,
-                                   sim_script, tactic_xml)
+from point2bt.core.simtest import SimTestConfig, commands_text, problems, runner_script, sim_script, tactic_xml
 
-from .conftest import EUROBOT_BT, EUROBOT_WS, needs_eurobot
-
-
-def _ws(tmp_path):
-    bt = tmp_path / "ros_ws/src/custom_btcpp/behavior_trees"
-    bt.mkdir(parents=True)
-    (bt / "node_library.xml").write_text("<root/>")
-    (tmp_path / "ros_ws/install").mkdir(parents=True)
-    (tmp_path / "ros_ws/install/setup.bash").write_text("")
-    return tmp_path
-
-
-def test_find_ws_and_problems(tmp_path):
-    ws = _ws(tmp_path)
-    assert find_ws([tmp_path / "elsewhere.xml", ws / "ros_ws/src/custom_btcpp/behavior_trees/node_library.xml"]) == ws
-    assert problems(SimTestConfig(ws=str(ws), domain_id="14")) == []
-    bad = problems(SimTestConfig(ws=str(tmp_path / "nope"), tactic="a b", domain_id="x"))
-    assert len(bad) == 4
+from .conftest import EUROBOT_PROFILE, needs_eurobot
 
 
 def test_tactic_is_maintree_and_run_once(palette):
@@ -43,21 +25,19 @@ def test_tactic_is_maintree_and_run_once(palette):
     assert "<RunOnce" not in tactic_xml(m, palette, run_once=False).xml
 
 
-def test_scripts(tmp_path):
-    cfg = SimTestConfig(ws=str(_ws(tmp_path)), domain_id="77", team_color="yellow", tactic="T1",
+@needs_eurobot
+def test_eurobot_scripts_from_the_profile():
+    cfg = SimTestConfig(profile=str(EUROBOT_PROFILE), domain_id="77", team_color="yellow", tactic="T1",
                         rviz=True, fasttick_live=True, auto_start=True)
     sim = sim_script(cfg)
     assert "export ROS_DOMAIN_ID=77" in sim and "team_color:=yellow hmi:=false gazebo_gui:=false" in sim
+    assert "source /opt/ros/jazzy/setup.bash" in sim and sim.split("\n")[1].endswith("/ros_ws")
     run = runner_script(cfg)
-    assert 'SetTactic "{tactic: T1}"' in run and "/start_time" in run
-    assert "rviz2 -d" in run and "fasttick --mode live --connect localhost:1667" in run
-    assert run.index("grep -qx /set_tactic") < run.index("set_tactic T1") < run.index("/start_time")
+    assert 'SetTactic "{tactic: T1}"' in run and "/start_time std_msgs/msg/Int32 '{data: 1}'" in run
+    assert "rviz2 -d" in run and "main_robot_rviz_config.rviz" in run
+    assert "fasttick --mode live --connect localhost:1667" in run
+    assert run.index("grep -qx /set_tactic") < run.index("loading the tactic T1") < run.index("starting the match")
     cmds = commands_text(cfg)
     assert cmds.startswith("# Terminal 1: simulation") and "# Terminal 4: watch the tree live" in cmds
-
-
-@needs_eurobot
-def test_real_workspace_ready():
-    cfg = SimTestConfig(ws=str(EUROBOT_WS))
-    assert find_ws([EUROBOT_BT / "node_library.xml"]) == EUROBOT_WS
+    assert cfg.tactic_path.parent.name == "behavior_trees"
     assert problems(cfg) == [] or "build the workspace" in " ".join(problems(cfg))

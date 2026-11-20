@@ -21,6 +21,7 @@ class Block(BaseModel):
     name: str
     description: str = ""
     node: MissionNode
+    from_profile: bool = False  # comes from the workspace profile (re-read), not saved by the user
 
 
 def block_name(entry: str) -> Optional[str]:

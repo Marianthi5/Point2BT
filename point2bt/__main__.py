@@ -8,7 +8,7 @@ import sys
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="point2bt", description=__doc__)
     ap.add_argument("project", nargs="?",
-                    help="a .point2bt.json project (default: the last one, else a new Eurobot project)")
+                    help="a .point2bt.json project (default: the start screen)")
     args = ap.parse_args(argv)
 
     from PySide6.QtWidgets import QApplication

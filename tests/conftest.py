@@ -12,7 +12,9 @@ EUROBOT_WS = Path(os.environ.get(
     "EUROBOT_WS", ROOT.parent / "Eurobot_Main_Robot_2027")).resolve()
 EUROBOT_BT = EUROBOT_WS / "ros_ws/src/custom_btcpp/behavior_trees"
 
-needs_eurobot = pytest.mark.skipif(not EUROBOT_BT.is_dir(),
+EUROBOT_PROFILE = EUROBOT_WS / "ros_ws/src/custom_btcpp/config/point2bt.yaml"
+
+needs_eurobot = pytest.mark.skipif(not EUROBOT_BT.is_dir() or not EUROBOT_PROFILE.is_file(),
                                    reason=f"Eurobot workspace not found at {EUROBOT_WS}")
 
 

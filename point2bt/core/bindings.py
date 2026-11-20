@@ -39,7 +39,7 @@ class ActionTemplate(BaseModel):
 class BindingConfig(BaseModel):
     templates: dict[str, ActionTemplate] = Field(default_factory=dict)
     port_defaults: dict[str, str] = Field(
-        default_factory=dict, description="Value for any port with this name, e.g. color_id")
+        default_factory=dict, description="Value for any port with this name, e.g. a team colour key")
     auto_bind: bool = True
     precision: int = 3
 

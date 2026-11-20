@@ -15,8 +15,6 @@ from .timing import StepTime, TimingConfig
 TAG = "p2b:"
 STUB_DEFAULT_S = 0.05
 MIN_STEP_MS = 300  # so even an instant step shows up in the live view
-# stand-ins that never finish (the match timer: it ends the match, not the strategy)
-FOREVER = {"OutOfTime"}
 
 
 def _stub_s(node_id: str, timing: TimingConfig) -> float:
@@ -57,7 +55,7 @@ def stub_times(palette: Palette, timing: TimingConfig, speed: float = 1.0) -> di
     for model in palette.custom():
         if model.type != NodeType.ACTION:
             continue
-        out[model.id] = -1 if model.id in FOREVER else round(_stub_s(model.id, timing) * 1000 / speed)
+        out[model.id] = -1 if model.id in timing.never_finish else round(_stub_s(model.id, timing) * 1000 / speed)
     return out
 
 

@@ -41,13 +41,13 @@ class Project(BaseModel):
     mission: Mission = Field(default_factory=Mission)
     export: ExportSettings = Field(default_factory=ExportSettings)
     show_table_frame: bool = Field(
-        False, description="Also show Eurobot table coordinates (x_table = -x_map)")
+        False, description="Also show table coordinates (x_table = -x_map)")
     blocks: list[Block] = Field(default_factory=list)
     timing: TimingConfig = Field(default_factory=TimingConfig)
     rules_file: str = Field(
         "", description="YAML with the click rules (point2bt.yaml in the robot repo); read on open and on change")
     mirror_x: Optional[float] = Field(
-        None, description="Mirror line x (map frame) for the other-team preview; Eurobot: -1.5")
+        None, description="Mirror line x (map frame) for the other-team preview")
 
     # set on load/save, not stored
     _path: Optional[Path] = None

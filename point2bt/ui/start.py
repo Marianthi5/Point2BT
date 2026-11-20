@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QPushButton, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem, QPushButton, QVBoxLayout)
 
 from .style import icon, settings
 
@@ -14,14 +14,14 @@ HOW_TO = """<ol style="margin-left:-20px">
 <li><b>Click a point on the table</b> and choose what the robot does there
 (only the actions allowed at that point are offered).</li>
 <li><b>Check the Steps list</b>: drag to reorder, the ⏱ shows when each step ends
-(the match is 100 s). Problems show up under it, most with a <i>Fix it</i> button.</li>
+in the match. Problems show up under it, most with a <i>Fix it</i> button.</li>
 <li><b>Try it</b>: <i>Dry run here</i> (F6) plays it on this PC; <i>Test in sim</i> (F5)
-runs it in Gazebo. <b>Export</b> (Ctrl+E) writes the XML for the robot.</li>
+runs it in the simulation. <b>Export</b> (Ctrl+E) writes the XML for the robot.</li>
 </ol>"""
 
 
 class StartScreen(QDialog):
-    def __init__(self, recent: list[str], eurobot_ws: Optional[Path], parent=None):
+    def __init__(self, recent: list[str], profiles: list[Path], parent=None):
         super().__init__(parent)
         self.setWindowTitle("Point2BT")
         self.resize(720, 460)
@@ -43,13 +43,17 @@ class StartScreen(QDialog):
         lay.addLayout(left, 3)
 
         right = QVBoxLayout()
-        self.new_btn = self._big("New Eurobot strategy", "plan", "eurobot")
-        if eurobot_ws is None:
-            self.new_btn.setEnabled(False)
-            self.new_btn.setToolTip("Eurobot_Main_Robot_2027 not found (set EUROBOT_WS)")
-        else:
-            self.new_btn.setToolTip(f"The 2027 table, our nodes and points, from {eurobot_ws}")
+        self.new_btn = self._big("New strategy", "plan", "new")
+        self.workspace = QComboBox()
+        for p in profiles:
+            self.workspace.addItem(_title(p), str(p))
+            self.workspace.setItemData(self.workspace.count() - 1, str(p), Qt.ToolTipRole)
+        self.workspace.addItem("Other workspace… (its point2bt.yaml)", "")
+        self.workspace.setToolTip("The workspace's point2bt.yaml: map, nodes, points, match frame")
+        self.new_btn.setToolTip("A new strategy on the chosen workspace's table")
         right.addWidget(self.new_btn)
+        right.addWidget(QLabel("Workspace:"))
+        right.addWidget(self.workspace)
         right.addWidget(self._big("Open a project…", "export", "open"))
         right.addWidget(QLabel("<b>Recent</b> (double-click)"))
         self.recent = QListWidget()
@@ -86,9 +90,19 @@ class StartScreen(QDialog):
             self._pick("recent", item.data(Qt.UserRole))
 
     def _pick(self, kind: str, arg: str = "") -> None:
+        if kind == "new":
+            arg = self.workspace.currentData() or ""
         self.choice = (kind, arg)
         self.accept()
 
     def done(self, r: int) -> None:  # noqa: D401  (also on close / Esc)
         settings().setValue("show_start", self.show_again.isChecked())
         super().done(r)
+
+
+def _title(path: Path) -> str:
+    try:
+        from ..core.workspace import Profile
+        return Profile.load(path).title
+    except Exception:  # noqa: BLE001
+        return Path(path).parent.name

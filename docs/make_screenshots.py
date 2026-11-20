@@ -29,21 +29,21 @@ def spin(app, sec):
 
 def main() -> int:
     app = QApplication(sys.argv[:1])
-    from point2bt.core import eurobot
     from point2bt.ui.main_window import MainWindow
     from point2bt.ui.start import StartScreen
     from point2bt.ui.style import apply_theme, settings
     apply_theme(app, "light")
-    ws = eurobot.find_workspace()
-    if ws is None:
-        print("Eurobot workspace not found")
+    from point2bt.core.workspace import find_profiles, search_roots
+    profiles = find_profiles(search_roots())
+    if not profiles:
+        print("No workspace profile (point2bt.yaml) found")
         return 1
     OUT.mkdir(exist_ok=True)
     for name in ("warning", "question", "information"):  # never block on a dialog
         setattr(QMessageBox, name, staticmethod(lambda *a, **k: QMessageBox.No))
 
     s = StartScreen(["/home/team/strategies/B1_center.point2bt.json",
-                     "/home/team/strategies/defensive.point2bt.json"], ws)
+                     "/home/team/strategies/defensive.point2bt.json"], profiles)
     s.show()
     spin(app, 0.3)
     s.grab().save(str(OUT / "start.png"))
@@ -53,7 +53,7 @@ def main() -> int:
     w = MainWindow()
     w.resize(1500, 900)
     w.show()
-    w.new_eurobot_project()
+    w.new_strategy(profiles[0], ask=False)
     w.project._path = Path(tempfile.mkdtemp()) / "guide.point2bt.json"
     spin(app, 0.3)
     poi = w.project.rules.poi

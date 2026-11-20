@@ -1,67 +1,79 @@
-"""Run the mission in the Eurobot Gazebo sim: tactic file + the scripts for the terminals.
+"""Run the mission in the robot's simulation: the tactic file + the scripts for the terminals.
 
-``robot_bt_executor`` loads ``<tactic>.xml`` from ``custom_btcpp/behavior_trees/``
-(the source folder, so no rebuild is needed) and always builds ``MainTree``.
+Everything about the workspace (where tactics go, how the sim starts, how a
+tactic is loaded and the match started) comes from the profile's ``sim:``
+section (point2bt.yaml).
 """
 from __future__ import annotations
 
 import os
+import re
 import shlex
+from functools import cached_property
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Optional
 
 from pydantic import BaseModel, Field
 
 from .compiler import CompileResult, compile_mission
 from .mission import ControlNode, DecoratorNode
 from .palette import Palette
-
-BT_DIR = Path("ros_ws/src/custom_btcpp/behavior_trees")
-RVIZ_CONFIG = Path("ros_ws/install/my_bot/share/my_bot/config/main_robot_rviz_config.rviz")
-EXECUTOR_TREE_ID = "MainTree"
+from .workspace import Profile, fill, sim_vars
 
 
 class SimTestConfig(BaseModel):
-    ws: str = Field(description="Eurobot_Main_Robot_2027 checkout")
+    profile: str = Field(description="The workspace's point2bt.yaml")
     tactic: str = "Point2BT_test"
-    team_color: Literal["blue", "yellow"] = "blue"
+    team_color: str = "blue"
     start_sim: bool = True
     gazebo_gui: bool = False
     hmi: bool = False
     rviz: bool = True
     fasttick_live: bool = True
     auto_start: bool = True
-    run_once: bool = Field(True, description="Wrap in RunOnce: the executor re-ticks a tree after it ends")
+    run_once: bool = Field(True, description="Wrap in RunOnce: an executor may re-tick a tree after it ends")
     domain_id: str = Field(default_factory=lambda: os.environ.get("ROS_DOMAIN_ID", "0"))
     wait_s: int = 180
 
-    @property
-    def ws_path(self) -> Path:
-        return Path(os.path.expanduser(self.ws))
+    @cached_property
+    def prof(self) -> Optional[Profile]:
+        try:
+            return Profile.load(self.profile)
+        except (OSError, ValueError):
+            return None
 
     @property
     def tactic_path(self) -> Path:
-        return self.ws_path / BT_DIR / f"{self.tactic}.xml"
+        d = self.prof.resolve(self.prof.tactics_dir) if self.prof else None
+        return (d or Path(".")) / f"{self.tactic}.xml"
 
+    @property
+    def workdir(self) -> Path:
+        return (self.prof.resolve(self.prof.sim.workdir) if self.prof else None) or Path(".")
 
-def find_ws(paths: list[Path]) -> Optional[Path]:
-    """The workspace root above any ``…/ros_ws/src/custom_btcpp/behavior_trees`` file."""
-    for p in paths:
-        p = Path(p).resolve()
-        for parent in p.parents:
-            if (parent / BT_DIR).is_dir() and str(p).startswith(str(parent / BT_DIR)):
-                return parent
-    return None
+    def vars(self) -> dict[str, str]:
+        port = self.prof.sim.live_port if self.prof else 1667
+        return sim_vars(team=self.team_color, hmi=self.hmi, gazebo_gui=self.gazebo_gui,
+                        tactic=self.tactic, live_port=port)
 
 
 def problems(cfg: SimTestConfig) -> list[str]:
     """Why the test cannot run (empty = fine)."""
+    p = cfg.prof
+    if p is None:
+        return [f"Cannot read the workspace profile {cfg.profile}"]
     out = []
-    ws = cfg.ws_path
-    if not (ws / BT_DIR).is_dir():
-        out.append(f"{ws / BT_DIR} not found: set the workspace folder")
-    if not (ws / "ros_ws/install/setup.bash").is_file():
-        out.append(f"{ws / 'ros_ws/install/setup.bash'} not found: build the workspace first")
+    sim = p.sim
+    if not p.tactics_dir or not cfg.tactic_path.parent.is_dir():
+        out.append(f"tactics_dir {cfg.tactic_path.parent} not found (point2bt.yaml)")
+    if not sim.load:
+        out.append("point2bt.yaml has no sim.load (how a tactic is loaded)")
+    if cfg.start_sim and not sim.launch:
+        out.append("point2bt.yaml has no sim.launch (how the sim starts)")
+    for line in sim.setup:
+        m = re.match(r"\s*(?:source|\.)\s+(\S+)", line)
+        if m and not (cfg.workdir / os.path.expanduser(m.group(1))).exists():
+            out.append(f"{m.group(1)} not found in {cfg.workdir}: build the workspace first")
     if not cfg.tactic.replace("_", "").isalnum():
         out.append("The tactic name may hold only letters, digits and _")
     if not cfg.domain_id.isdigit():
@@ -69,14 +81,14 @@ def problems(cfg: SimTestConfig) -> list[str]:
     return out
 
 
-def tactic_xml(mission, palette: Palette, run_once: bool = True) -> CompileResult:
+def tactic_xml(mission, palette: Palette, run_once: bool = True, tree_id: str = "MainTree") -> CompileResult:
     """The mission compiled with the tree ID the executor builds.
 
-    ``robot_bt_executor`` starts a tree again once it ends, so ``run_once`` wraps
-    it in ``RunOnce then_skip="true"`` like the team's tactics (unless it already is).
+    ``run_once`` wraps it in ``RunOnce then_skip="true"`` (unless it already is), for
+    executors that start a tree again once it ends.
     """
     m = mission.model_copy(deep=True)
-    m.tree_id = EXECUTOR_TREE_ID
+    m.tree_id = tree_id
     kids = m.root.children
     already = m.root.node_id == "Sequence" and len(kids) == 1 and kids[0].node_id == "RunOnce"
     if run_once and not already:
@@ -86,60 +98,62 @@ def tactic_xml(mission, palette: Palette, run_once: bool = True) -> CompileResul
 
 
 def _env(cfg: SimTestConfig) -> str:
-    ws = shlex.quote(str(cfg.ws_path / "ros_ws"))
-    return (f"cd {ws}\n"
-            "source /opt/ros/jazzy/setup.bash\n"
-            "source install/setup.bash\n"
-            f"export ROS_DOMAIN_ID={cfg.domain_id}\n")
+    lines = [f"cd {shlex.quote(str(cfg.workdir))}"]
+    lines += [fill(s, cfg.vars()) for s in cfg.prof.sim.setup]
+    lines.append(f"export ROS_DOMAIN_ID={cfg.domain_id}")
+    return "\n".join(lines) + "\n"
 
 
 def sim_launch_cmd(cfg: SimTestConfig) -> str:
-    b = lambda v: "true" if v else "false"  # noqa: E731
-    return (f"ros2 launch my_bot launch_sim.launch.py team_color:={cfg.team_color} "
-            f"hmi:={b(cfg.hmi)} gazebo_gui:={b(cfg.gazebo_gui)}")
+    return fill(cfg.prof.sim.launch, cfg.vars())
 
 
 def sim_script(cfg: SimTestConfig) -> str:
     return ("#!/usr/bin/env bash\n" + _env(cfg) +
-            f"echo '== Point2BT sim: {sim_launch_cmd(cfg)}'\n" +
+            f"echo {shlex.quote('== Point2BT sim: ' + sim_launch_cmd(cfg))}\n" +
             sim_launch_cmd(cfg) + "\n"
             "echo '== the sim stopped; this terminal stays open'\nexec bash\n")
 
 
+def _rviz(cfg: SimTestConfig) -> Optional[str]:
+    rc = cfg.prof.resolve(cfg.prof.sim.rviz_config)
+    return f"rviz2 -d {shlex.quote(str(rc))} --ros-args -p use_sim_time:=true" if rc else None
+
+
 def runner_script(cfg: SimTestConfig) -> str:
     """Waits for the executor, loads the tactic, starts the match, opens RViz/FastTick."""
-    rviz = shlex.quote(str(cfg.ws_path / RVIZ_CONFIG))
-    lines = ["#!/usr/bin/env bash", _env(cfg).rstrip(),
-             f"echo '== waiting for /set_tactic (up to {cfg.wait_s} s)…'",
-             f"for i in $(seq {cfg.wait_s}); do",
-             "  ros2 service list 2>/dev/null | grep -qx /set_tactic && break",
-             "  sleep 1",
-             "done",
-             "if ! ros2 service list 2>/dev/null | grep -qx /set_tactic; then",
-             "  echo '!! /set_tactic never appeared: is the sim running on this ROS_DOMAIN_ID?'; exec bash",
-             "fi"]
-    if cfg.rviz:
-        lines += [f"setsid rviz2 -d {rviz} --ros-args -p use_sim_time:=true > /tmp/point2bt_rviz.log 2>&1 &",
+    sim, v = cfg.prof.sim, cfg.vars()
+    lines = ["#!/usr/bin/env bash", _env(cfg).rstrip()]
+    if sim.wait_for_service:
+        srv = sim.wait_for_service
+        lines += [f"echo '== waiting for {srv} (up to {cfg.wait_s} s)…'",
+                  f"for i in $(seq {cfg.wait_s}); do",
+                  f"  ros2 service list 2>/dev/null | grep -qx {srv} && break",
+                  "  sleep 1",
+                  "done",
+                  f"if ! ros2 service list 2>/dev/null | grep -qx {srv}; then",
+                  f"  echo '!! {srv} never appeared: is the sim running on this ROS_DOMAIN_ID?'; exec bash",
+                  "fi"]
+    if cfg.rviz and (rv := _rviz(cfg)):
+        lines += [f"setsid {rv} > /tmp/point2bt_rviz.log 2>&1 &",
                   "echo \"== RViz started, PID $!  (log /tmp/point2bt_rviz.log)\""]
-    lines += [f"echo '== set_tactic {cfg.tactic}'",
-              f"out=$(ros2 service call /set_tactic custom_interfaces/srv/SetTactic \"{{tactic: {cfg.tactic}}}\")",
+    lines += [f"echo '== loading the tactic {cfg.tactic}'",
+              f"out=$({fill(sim.load, v)})",
               'echo "$out"',
-              "if ! grep -q 'success=True' <<< \"$out\"; then",
+              "if grep -qi 'success=False' <<< \"$out\"; then",
               "  echo '!! the executor refused the tree (see the message above)'; exec bash",
               "fi"]
     if cfg.fasttick_live:
         lines += ["if command -v fasttick > /dev/null; then",
-                  "  setsid fasttick --mode live --connect localhost:1667 > /tmp/point2bt_fasttick.log 2>&1 &",
+                  f"  setsid fasttick --mode live --connect localhost:{sim.live_port} > /tmp/point2bt_fasttick.log 2>&1 &",
                   "  echo \"== FastTick live started, PID $!\"",
                   "fi"]
-    if cfg.auto_start:
-        lines += ["sleep 2",
-                  "echo '== start signal (/start_time = 1)'",
-                  "ros2 topic pub --once -w 1 /start_time std_msgs/msg/Int32 '{data: 1}' > /dev/null",
-                  "echo '== match started'"]
-    else:
-        lines += ["echo '== loaded; start it with:'",
-                  "echo \"   ros2 topic pub --once /start_time std_msgs/msg/Int32 '{data: 1}'\""]
+    if sim.start:
+        if cfg.auto_start:
+            lines += ["sleep 2", "echo '== starting the match'", fill(sim.start, v) + " > /dev/null",
+                      "echo '== match started'"]
+        else:
+            lines += ["echo '== loaded; start it with:'", f"echo {shlex.quote('   ' + fill(sim.start, v))}"]
     lines += ["echo '== stop RViz/FastTick with: kill <PID>; stop the sim with Ctrl+C in its terminal'",
               "exec bash"]
     return "\n".join(lines) + "\n"
@@ -147,19 +161,20 @@ def runner_script(cfg: SimTestConfig) -> str:
 
 def commands_text(cfg: SimTestConfig) -> str:
     """The same steps by hand, one block per terminal."""
-    env = _env(cfg)
-    rviz = shlex.quote(str(cfg.ws_path / RVIZ_CONFIG))
+    if cfg.prof is None:
+        return ""
+    env, sim, v = _env(cfg), cfg.prof.sim, cfg.vars()
     parts = []
-    if cfg.start_sim:
+    if cfg.start_sim and sim.launch:
         parts.append("# Terminal 1: simulation\n" + env + sim_launch_cmd(cfg))
-    t = 2 if cfg.start_sim else 1
-    if cfg.rviz:
-        parts.append(f"# Terminal {t}: RViz\n" + env + f"rviz2 -d {rviz} --ros-args -p use_sim_time:=true")
+    t = len(parts) + 1
+    if cfg.rviz and (rv := _rviz(cfg)):
+        parts.append(f"# Terminal {t}: RViz\n" + env + rv)
         t += 1
-    run = (f"# Terminal {t}: load the tactic and start\n" + env +
-           f"ros2 service call /set_tactic custom_interfaces/srv/SetTactic \"{{tactic: {cfg.tactic}}}\"\n"
-           "ros2 topic pub --once -w 1 /start_time std_msgs/msg/Int32 '{data: 1}'")
+    run = f"# Terminal {t}: load the tactic and start\n" + env + fill(sim.load, v)
+    if sim.start:
+        run += "\n" + fill(sim.start, v)
     parts.append(run)
     if cfg.fasttick_live:
-        parts.append(f"# Terminal {t + 1}: watch the tree live\nfasttick --mode live --connect localhost:1667")
+        parts.append(f"# Terminal {t + 1}: watch the tree live\nfasttick --mode live --connect localhost:{sim.live_port}")
     return "\n\n".join(parts) + "\n"

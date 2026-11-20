@@ -6,24 +6,24 @@ XML** that `robot_bt_executor` runs and that FastTick / Groot2 open.
 **New here? Read the [user guide](docs/USER_GUIDE.md)** (10 minutes, with pictures).
 Install with `./install.sh`, then start **Point2BT** from the app menu.
 
-- **Start screen:** new Eurobot strategy, open, recent files, and the three steps
+- **Start screen:** new strategy (pick the workspace), open, recent files, and the three steps
   to get going. **Steps list:** the strategy in plain words ("Pick material at
   M6 ⏱ 6.9 s"), drag to reorder; the Tree tab has the full tree. The match frame
   around the steps is 🔒 locked (Edit > Unlock the match frame), and rarely-changed
   ports are hidden (View > Show advanced ports). Problems show under the list with
   **Fix it** / **Fix all** buttons.
-- **Eurobot-first:** a new
-  Eurobot 2027 project has the upright table, the team libraries, every point of
-  `positions.yaml`, the Nav2 speeds and the team's tactic frame (GetColor, setup
-  Script, Start, a `strategy` Sequence, OutOfTime 99, all in RunOnce).
+- **Any workspace, nothing hard-coded:** a workspace's `point2bt.yaml` gives the map,
+  node libraries, named points, click rules, match frame, blocks, timing and sim
+  commands (see [Workspace profiles](#workspace-profiles-point2btyaml)). Ours (Eurobot
+  2027) is in `custom_btcpp/config/`.
 - Draw **zones** (polygons, circles; optionally *keep out*) and place **points of
   interest**. Each one has a whitelist of the actions and blocks that make sense
   there; clicks elsewhere get the **free-space** whitelist.
 - Click the map: the menu offers only what is allowed there, and the new step gets
   its map ports filled in (`x`, `y`, heading, POI key…). Press-drag to set the heading.
-- **Blocks:** reusable pieces of tree placed with one click (Eurobot: *Pick material*
-  = GetMaterial with the gripper servo in parallel, *Drop material*). Save your own
-  from a selection (Edit > Save selection as block).
+- **Blocks:** reusable pieces of tree placed with one click, from the profile (ours:
+  *Pick material*, *Drop material*). Save your own from a selection (Edit > Save
+  selection as block).
 - **Edit on the map:** click a step to select it, drag it to move it (its 📍 ports
   follow, a POI key too), Shift+drag to turn it.
 - **Edit the tree:** drag and drop, copy/cut/paste/duplicate (Ctrl+C/X/V/D), wrap in
@@ -92,10 +92,10 @@ Then start **Point2BT** from the app menu, or from a terminal:
 `./install.sh` again after a `git pull`; `.venv/bin/python -m point2bt.install --remove`
 takes the app-menu entry away.
 
-The Eurobot workspace is found at `$EUROBOT_WS`, `~/hmu_robotics_club/Eurobot_Main_Robot_2027`
-or next to this folder. The example expects `Eurobot_Main_Robot_2027` next to this folder
-(`~/hmu_robotics_club/`). Rebuild it with
-`.venv/bin/python examples/eurobot_2027/make_demo.py` (option `--ws <path>`).
+Workspaces are found by their `point2bt.yaml` anywhere under the folder that holds
+this checkout (`~/hmu_robotics_club/`), or under `$POINT2BT_WORKSPACES`. The demo in
+`examples/eurobot_2027/` expects `Eurobot_Main_Robot_2027` next to this folder; rebuild
+it with `.venv/bin/python examples/eurobot_2027/make_demo.py` (option `--ws <path>`).
 
 ### Controls
 
@@ -114,48 +114,57 @@ or next to this folder. The example expects `Eurobot_Main_Robot_2027` next to th
 | F6 · F7 · Shift+F7 | Dry run here · watch live · stop |
 | Ctrl+M · Ctrl+, | Yellow side · project settings (speeds, start point, match length) |
 
-## Eurobot (HMU main robot)
+## Workspace profiles (`point2bt.yaml`)
 
-`examples/eurobot_2027/` is set up for our robot:
+Point2BT has nothing about a particular robot in its code. Everything about a
+workspace is in one YAML file in that workspace's repo, the **profile**. Point2BT
+reads it when a project opens and again whenever it (or a file it names) is saved,
+even while the window is open. Change the robot side, never Point2BT.
 
-- **Map:** the upright 2027 table picture in the ROS `map` frame (resolution
-  0.000635 m/px, origin `[0, 2.00025, π]`, i.e. turned 180°). `table_2027.yaml`
-  is the same as a YAML file.
-- **Frames:** `positions.yaml` uses the table frame; the map frame has
-  `x_map = -x_table`. The status bar and inspector show both.
-- **Blue only:** plan for blue. Every move gets `color_id="{color_id}"`, and
-  `MoveAction` / `MoveToPosition` mirror it for yellow (47) at runtime.
-- **Palette:** `node_library.xml`, `SubTrees_library.xml`,
-  `Automation_library.xml` from `custom_btcpp/behavior_trees/`. Their
-  `<BehaviorTree>`s (`GetMaterial`, `LeaveMaterial`, …) show up as SubTrees.
-- **POIs:** File > Import POIs from positions.yaml.
-- **Free points** become `MoveAction x y theta_deg` (map frame, metres,
-  degrees). **POIs** offer `MoveToPosition position="W3"` and the material SubTrees.
+| Key | What it sets |
+|---|---|
+| `name` | The name in the start screen |
+| `map` | `yaml:` a ROS map_server file, or `image:` + `width_m:` (or `resolution:`); `flip_x: true` when ROS map x = −x (Eurobot table frame) |
+| `libraries` | Node models (TreeNodesModel) and SubTree libraries |
+| `tactics_dir`, `tree_id` | Where Export suggests saving; the tree ID the executor runs |
+| `nav2_params` | Speeds and accelerations for the time estimate |
+| `positions` | `file:` with `name: [x, y, theta_deg]` points, `section:`, and `check_group:` (warn when a point differs in the group the robot reads) |
+| `match` | `seconds`, `start_point`, `mirror_x` (the other team's side), `frame:` a BT XML that new strategies start from; clicked steps go into its `<Sequence name="strategy"/>` |
+| `blocks` | A BT XML; each `<BehaviorTree ID="…">` is a one-click block. Placeholders `$poi $x $y $theta_deg $yaw $zone` |
+| `node_seconds`, `never_finish` | Fixed time per node for the estimate; dry-run stand-ins that keep running |
+| `zones` | Named areas with their own actions (`rect`, `polygon` or `circle`; `keep_out`) |
+| `default`, `free_space`, `points` | What a click offers: at every point, off the points, and at points whose name matches (`"M*"`, `"W[1-5]"`) |
+| `templates`, `port_defaults` | How a click fills a node's ports |
+| `advanced_ports` | Ports hidden until View > Show advanced ports |
+| `sim` | `workdir`, `setup` lines, `launch`, `wait_for_service`, `load`, `start`, `rviz_config`, `live_port`, `teams`; `$team $hmi $gazebo_gui $tactic $live_port` are filled in |
 
-> **Note:** `MoveToPosition` (and so `GetMaterial` / `LeaveMaterial`) reads
-> `groups.nav2` in `positions.yaml`, which still holds the 2026 points. The
-> 2027 points are either missing there (W, T, A, B2…) or somewhere else
-> (`M1` → 2026 `(2.825, 1.2)`). Point2BT warns on every step that uses such a
-> POI. Until `groups.nav2` is updated, use `MoveAction` at a POI (it takes the
-> POI's coordinates).
+Paths are relative to the profile; coordinates are in its frame (with `flip_x`,
+the table frame). Point2BT finds profiles under the folder that holds the Point2BT
+checkout (or `$POINT2BT_WORKSPACES`, `:`-separated). **New strategy** lists them,
+and **File > Use workspace profile…** picks any other. A project made inside a
+workspace finds its profile by itself. A typo keeps the old values and shows the
+error in the Rules tab.
 
-**To make a tactic:** set the export path to
-`…/custom_btcpp/behavior_trees/<Name>.xml` (File > Export BT XML as…). The
-executor lists every XML there as a tactic and loads `SubTrees_library.xml` and
-`Automation_library.xml` with it. The `.ftproj` opens the tree in FastTick with
-those libraries and the node models.
+### Our Eurobot workspace
 
-### The click rules live in the robot repo
+`Eurobot_Main_Robot_2027/ros_ws/src/custom_btcpp/config/` holds:
 
-Which actions each table point offers is set in
-`custom_btcpp/config/point2bt.yaml` (Eurobot repo), not in Point2BT. For example
-`"M*": ["block:Pick material"]`, plus `default` (every point) and
-`free_space`. The file also names `positions.yaml`. Point2BT reads both when a
-project opens and again whenever either one is saved. Steps on a point that moved
-follow it. Projects inside the Eurobot workspace find the file by themselves; any
-other project can use **File > Use rules file…**. A typo keeps the old rules and
-shows the error in the Rules tab. Edits made in the Rules tab are replaced the
-next time the file is read.
+- `point2bt.yaml`: the 2027 table picture (3 m wide, `flip_x`), our three libraries,
+  `positions.yaml` (checked against `groups.nav2`), `nav2_params.yaml`, start B1,
+  yellow mirrored about x = 1.5, and the click rules: **M** = *Pick material*,
+  **W** (walls, gate) and **T** (towers) = *Drop material*, every point = moves.
+  It also has the sim commands (`my_bot launch_sim`, `/set_tactic`, `/start_time`).
+- `point2bt_frame.xml`: the frame of a tactic: GetColor, ResetArena, EnableObstacles,
+  Reset, PublishRobotPose, the setup Script, Start, the `strategy` Sequence, with
+  OutOfTime 99 in parallel, all in RunOnce (the executor re-runs a finished tree).
+- `point2bt_blocks.xml`: *Pick material* (GetMaterial with the gripper servo in
+  parallel) and *Drop material* (LeaveMaterial that never fails the match).
+
+Tactics are the `B1_*.xml` files in `custom_btcpp/behavior_trees/` (tree ID
+`MainTree`); Export suggests saving there. Plan for blue: moves carry
+`color_id="{color_id}"` and the robot mirrors them for yellow.
+
+`examples/eurobot_2027/` has a small demo project (`make_demo.py` rebuilds it).
 
 ## FastTick, live view, dry run, sim
 
@@ -221,10 +230,10 @@ point2bt/
     simtest.py          Tactic file + terminal scripts for the sim test
     live.py             Groot2 protocol client (port 1667), matching the running tree to the mission
     dryrun.py           The mission with timed stand-ins, for the dry run
-    rulesfile.py        Click rules from point2bt.yaml in the robot repo
+    workspace.py        The workspace profile (point2bt.yaml): map, libraries, points,
+                        rules, frame, blocks, timing, sim; finding profiles
     fixes.py            Fix buttons, the locked match frame, plain step names
     project.py          .point2bt.json (paths relative to the file), export
-    eurobot.py          Table frame, positions.yaml, a new Eurobot project (skeleton, blocks)
   ui/                   PySide6: main window (docks), map view, tree/palette/port widgets,
                         dialogs, launchers (FastTick, sim), themes and icons
   install.py            App-menu entry + icon (python -m point2bt.install)

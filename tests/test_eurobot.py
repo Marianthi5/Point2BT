@@ -6,7 +6,7 @@ import pytest
 from lxml import etree
 
 from point2bt import btcpp_check
-from point2bt.core import eurobot
+from point2bt.core.workspace import read_points
 from point2bt.core.compiler import compile_mission
 from point2bt.core.palette import NodeType, Palette
 
@@ -41,7 +41,7 @@ def test_subtree_library_palette():
 
 
 def test_positions_frame():
-    pois = {p.id: p for p in eurobot.load_positions(EUROBOT_WS / "ros_ws/src/positions/config/positions.yaml")}
+    pois = {p.id: p for p in read_points(EUROBOT_WS / "ros_ws/src/positions/config/positions.yaml", flip_x=True)}
     assert (pois["B1"].x, pois["B1"].y) == (-0.25, 1.0)  # map x = -table x
 
 
@@ -50,9 +50,9 @@ def test_nav2_group_notes(tmp_path):
     f = tmp_path / "positions.yaml"
     f.write_text("positions:\n  A: [1.0, 1.0, 0.0]\n  B: [2.0, 1.0, 0.0]\n  C: [0.5, 0.5, 0.0]\n"
                  "groups:\n  nav2:\n    A: [1.0, 1.0, 0.0]\n    B: [2.5, 1.0, 0.0]\n")
-    notes = {p.id: p.note for p in eurobot.load_positions(f)}
+    notes = {p.id: p.note for p in read_points(f, check_group="nav2")}
     assert notes["A"] == ""
-    assert "MoveToPosition goes there" in notes["B"]
+    assert "groups.nav2 has 'B' at (2.500, 1.000)" in notes["B"]
     assert "not in groups.nav2" in notes["C"]
 
 
@@ -61,7 +61,7 @@ def test_table_map_matches_positions():
     from point2bt.core.geometry import MapMeta
     meta = MapMeta.from_yaml(ROOT / "examples/eurobot_2027/table_2027.yaml")
     for tx, ty in [(0.25, 1.0), (0.75, 0.055), (2.9, 1.85)]:  # B1, M1, Y3
-        px, py = meta.world_to_pixel(*eurobot.table_to_map(tx, ty))
+        px, py = meta.world_to_pixel(-tx, ty)  # map x = -table x
         assert px / meta.width_px == pytest.approx(tx / 3, abs=0.002)
         assert py / meta.height_px == pytest.approx(ty / 2, abs=0.002)
 

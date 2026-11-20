@@ -22,6 +22,7 @@ class TimingConfig(BaseModel):
     node_seconds: dict[str, float] = Field(
         default_factory=dict, description="Fixed time per node ID (e.g. a grab)")
     match_seconds: float = 100.0
+    never_finish: list[str] = Field(default_factory=list, description="Dry run: stand-ins that keep running")
     start_poi: str = Field("", description="POI the robot starts on (the first move is timed from it)")
     source: str = Field("", description="Where the speeds came from")
 

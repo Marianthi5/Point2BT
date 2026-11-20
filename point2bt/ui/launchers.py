@@ -7,9 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
-                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel,
+                               QLineEdit, QPlainTextEdit, QSpinBox, QVBoxLayout)
 
 from ..core.simtest import SimTestConfig, commands_text, problems
 
@@ -47,20 +46,16 @@ class SimTestDialog(QDialog):
         self.resize(760, 640)
         lay = QVBoxLayout(self)
         form = QFormLayout()
-        self.ws = QLineEdit(cfg.ws)
-        browse = QPushButton("…")
-        browse.clicked.connect(self._browse)
-        row = QHBoxLayout()
-        row.addWidget(self.ws)
-        row.addWidget(browse)
-        w = QWidget()
-        w.setLayout(row)
-        form.addRow("Workspace", w)
+        self.profile = cfg.profile
+        prof = cfg.prof
+        ws = QLabel(f"{prof.title}  <span style='color:gray'>({cfg.profile})</span>" if prof else cfg.profile)
+        ws.setToolTip("The workspace profile (point2bt.yaml) says how the sim starts")
+        form.addRow("Workspace", ws)
         self.tactic = QLineEdit(cfg.tactic)
-        self.tactic.setToolTip("Written to custom_btcpp/behavior_trees/<name>.xml (tree ID MainTree)")
+        self.tactic.setToolTip(f"Written to {cfg.tactic_path.parent}/<name>.xml")
         form.addRow("Tactic name", self.tactic)
         self.color = QComboBox()
-        self.color.addItems(["blue", "yellow"])
+        self.color.addItems(prof.sim.teams if prof and prof.sim.teams else ["blue"])
         self.color.setCurrentText(cfg.team_color)
         form.addRow("Team colour", self.color)
         self.domain = QSpinBox(minimum=0, maximum=232)
@@ -69,11 +64,11 @@ class SimTestDialog(QDialog):
         self.checks = {}
         for key, text, tip in [
             ("start_sim", "Start the simulation", "Off: only load the tree into a sim that already runs"),
-            ("gazebo_gui", "Gazebo window", "Show the Gazebo GUI (heavier)"),
-            ("hmi", "HMI", "Also start the operator HMI"),
-            ("rviz", "RViz", "Open RViz with the main robot config"),
+            ("gazebo_gui", "Simulator window", "Show the simulator GUI, heavier ($gazebo_gui in point2bt.yaml)"),
+            ("hmi", "HMI", "Also start the operator HMI ($hmi in point2bt.yaml)"),
+            ("rviz", "RViz", "Open RViz with the sim.rviz_config of point2bt.yaml"),
             ("fasttick_live", "FastTick live", "Watch the tree run (port 1667)"),
-            ("auto_start", "Start the match", "Publish /start_time once the tree is loaded"),
+            ("auto_start", "Start the match", "Run sim.start of point2bt.yaml once the tree is loaded"),
             ("run_once", "Run once", "Wrap the tree in RunOnce; without it the executor runs it again and again"),
         ]:
             cb = QCheckBox(text, toolTip=tip)
@@ -82,8 +77,7 @@ class SimTestDialog(QDialog):
             self.checks[key] = cb
             form.addRow("", cb)
         lay.addLayout(form)
-        for w in (self.ws, self.tactic):
-            w.textChanged.connect(self._update)
+        self.tactic.textChanged.connect(self._update)
         self.color.currentTextChanged.connect(self._update)
         self.domain.valueChanged.connect(self._update)
         self.problem_label = QLabel()
@@ -101,13 +95,8 @@ class SimTestDialog(QDialog):
         lay.addWidget(self.buttons)
         self._update()
 
-    def _browse(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Eurobot_Main_Robot_2027 folder", self.ws.text())
-        if d:
-            self.ws.setText(d)
-
     def config(self) -> SimTestConfig:
-        return SimTestConfig(ws=self.ws.text().strip(), tactic=self.tactic.text().strip(),
+        return SimTestConfig(profile=self.profile, tactic=self.tactic.text().strip(),
                              team_color=self.color.currentText(), domain_id=str(self.domain.value()),
                              **{k: cb.isChecked() for k, cb in self.checks.items()})
 

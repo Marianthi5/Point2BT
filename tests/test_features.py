@@ -3,7 +3,7 @@ import math
 
 import pytest
 
-from point2bt.core import eurobot
+from point2bt.core import workspace
 from point2bt.core.bindings import ActionTemplate, BindingConfig, make_step, rebind
 from point2bt.core.blocks import Block, block_name, instantiate
 from point2bt.core.compiler import compile_mission, validate
@@ -11,7 +11,7 @@ from point2bt.core.mission import ControlNode, DecoratorNode, LeafNode, Location
 from point2bt.core.timing import TimingConfig, _profile, estimate, nav2_timing
 from point2bt.core.zones import POI, PolygonShape, RuleSet, Zone
 
-from .conftest import EUROBOT_WS, needs_eurobot
+from .conftest import EUROBOT_PROFILE, EUROBOT_WS, needs_eurobot
 
 
 def test_clone_gives_new_uids():
@@ -96,18 +96,18 @@ def test_keep_out_warning(palette):
 
 @needs_eurobot
 def test_nav2_timing_and_new_eurobot_project():
-    t = nav2_timing(EUROBOT_WS / eurobot.NAV2_PARAMS)
+    t = nav2_timing(EUROBOT_WS / "ros_ws/src/my_bot/config/nav2_params.yaml")
     assert t is not None and t.linear_vel > 0 and "FollowPath" in t.source
-    proj, strategy = eurobot.new_project(EUROBOT_WS)
+    proj, strategy = workspace.new_project(EUROBOT_PROFILE)
     pal = proj.build_palette()
     errs = [d.message for d in compile_mission(proj.mission, pal, rules=proj.rules).errors]
     assert errs == ['Sequence "strategy" is empty: click the table to add the first step']
     # B1 sits where the upright picture shows it: left side, middle
     meta = proj.load_map()
-    px, py = meta.world_to_pixel(*eurobot.table_to_map(0.25, 1.0))
+    px, py = meta.world_to_pixel(-0.25, 1.0)
     assert px / meta.width_px == pytest.approx(0.25 / 3, abs=0.002) and py / meta.height_px == pytest.approx(0.5, abs=0.002)
     # a "Pick material" block at M6 fills the strategy and the tree is clean
-    ctx = proj.rules.resolve(*eurobot.table_to_map(1.5, 1.5))
+    ctx = proj.rules.resolve(-1.5, 1.5)
     assert ctx.ref_id == "M6" and "block:Pick material" in ctx.allowed_actions
     node = instantiate(next(b for b in proj.blocks if b.name == "Pick material"), ctx)
     proj.mission.insert(node, strategy)

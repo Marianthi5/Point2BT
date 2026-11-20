@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QFormLayo
                                QTreeWidgetItem,
                                QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
-from ..core import eurobot
 from ..core.bindings import make_node, make_step, rebind, spatial_ports
 from ..core.blocks import Block, block_name, instantiate
 from ..core.compiler import CompileResult, compile_mission
@@ -33,9 +32,10 @@ from ..core.mission import (AnyNode, ControlNode, DecoratorNode, LeafNode, Missi
                             clone)
 from ..core.palette import NodeType, Palette
 from ..core.project import PROJECT_SUFFIX, Project, write_export
-from ..core.rulesfile import RulesFile
-from ..core.rulesfile import apply as apply_rules_file
-from ..core.simtest import (SimTestConfig, commands_text, find_ws, problems, runner_script, sim_script,
+from ..core import workspace
+from ..core.workspace import Profile, profile_of, refresh_project
+from ..core.workspace import apply as apply_rules_file
+from ..core.simtest import (SimTestConfig, commands_text, problems, runner_script, sim_script,
                             tactic_xml)
 from ..core.timing import estimate, nav2_timing
 from ..core.zones import POI, CircleShape, ClickContext, PolygonShape, Zone
@@ -57,9 +57,9 @@ AUTOSAVE_MS = 60_000
 _BB_KEY = re.compile(r"\{(@?[A-Za-z_]\w*)\}")
 DRY_PORT = 1777
 DRY_SPEEDS = (1, 2, 5, 10)
-# ports most people never change; shown with View > Show advanced ports
-# (point2bt.yaml can set its own list as advanced_ports)
-ADVANCED_PORTS = ["color_id", "behavior_tree", "_autoremap", "side", "offset", "offset_mm"]
+# ports most people never change, hidden until View > Show advanced ports: the
+# workspace profile lists them (advanced_ports)
+ADVANCED_PORTS: list[str] = []
 LOCK_MSG = "🔒 That is part of the match frame. Edit > Unlock the match frame to change it."
 LIVE_COLORS = {RUNNING: "#f59e0b", SUCCESS: "#16a34a", FAILURE: "#dc2626", SKIPPED: "#9ca3af"}
 
@@ -329,8 +329,8 @@ class MainWindow(QMainWindow):
 
         mb = self.menuBar()
         f = mb.addMenu("&File")
-        act(f, "New Eurobot project", self.new_eurobot_project, QKeySequence.New,
-            "The 2027 table, team libraries, positions and the tactic skeleton")
+        act(f, "New strategy…", self.new_strategy, QKeySequence.New,
+            "A new strategy for a workspace (its point2bt.yaml: map, nodes, points, match frame)")
         act(f, "New empty project", self.new_project)
         act(f, "Start screen…", self.start_screen)
         act(f, "Open project…", self.open_project_dialog, QKeySequence.Open)
@@ -341,8 +341,9 @@ class MainWindow(QMainWindow):
         act(f, "Load map (YAML or image)…", self.load_map_dialog)
         act(f, "Import node palette (XML/JSON)…", self.import_palette_dialog)
         act(f, "Import POIs from positions.yaml…", self.import_positions_dialog)
-        act(f, "Use rules file (point2bt.yaml)…", self.rules_file_dialog,
-            tip="Take the click rules from a YAML file in the robot repo, re-read whenever it changes")
+        act(f, "Use workspace profile (point2bt.yaml)…", self.rules_file_dialog,
+            tip="Take the map, nodes, points and click rules from a workspace's point2bt.yaml, "
+                "re-read whenever it changes")
         act(f, "Import behavior tree (XML)…", self.import_bt_dialog, "Ctrl+I")
         f.addSeparator()
         self.export_act = act(f, "Export BT XML", self.export, "Ctrl+E", ic="export")
@@ -372,13 +373,13 @@ class MainWindow(QMainWindow):
 
         v = mb.addMenu("&View")
         self.mirror_act = act(v, "Show the yellow side", lambda: None, "Ctrl+M",
-                              "Draw the mirrored path the robot drives as yellow (color_id 47)", "mirror")
+                              "Draw the mirrored path the robot drives for the other team", "mirror")
         self.mirror_act.setCheckable(True)
         self.mirror_act.setChecked(settings().value("show_mirror", False, bool))
         self.mirror_act.toggled.connect(lambda on: (settings().setValue("show_mirror", on), self._draw_map()))
         act(v, "Fit map", lambda: self.map.fit(), "F", ic="fit")
         self.advanced_act = act(v, "Show advanced ports", lambda: None, "Ctrl+Shift+A",
-                                "Also show ports most strategies never change (color_id, side, offset…)")
+                                "Also show the ports the workspace profile marks as advanced")
         self.advanced_act.setCheckable(True)
         self.advanced_act.setChecked(settings().value("advanced", False, bool))
         self.advanced_act.toggled.connect(lambda on: (settings().setValue("advanced", on), self.refresh()))
@@ -492,8 +493,9 @@ class MainWindow(QMainWindow):
             self.open_project(path)
 
     def settings_dialog(self) -> None:
-        ws = eurobot.find_workspace()
-        reload = (lambda: nav2_timing(ws / eurobot.NAV2_PARAMS)) if ws else None
+        prof = self._profile()
+        nav2 = prof.resolve(prof.nav2_params) if prof and prof.nav2_params else None
+        reload = (lambda: nav2_timing(nav2)) if nav2 else None
         p = self.project
         dlg = SettingsDialog(p.name, p.timing, p.mirror_x, p.show_table_frame, p.export.models,
                              p.export.write_ftproj, reload, self, pois=[q.id for q in p.rules.pois])
@@ -511,24 +513,30 @@ class MainWindow(QMainWindow):
     # project state
     # ======================================================================
     def _apply_project(self) -> None:
+        self._attach_rules_file()
+        self._load_rules_file()
+        self._reload_assets(force_map=True)
+        self.selected = []
+        self._export_seen = self._read_export()
+        self._watch()
+        self.refresh()
+
+    def _reload_assets(self, force_map: bool = False) -> None:
+        """Palette and map from the project (after it opened or its profile changed)."""
         try:
             self.palette = self.project.build_palette()
         except Exception as ex:  # noqa: BLE001
             QMessageBox.warning(self, "Palette", f"Could not load a palette file:\n{ex}")
             self.palette = Palette.with_builtins()
         try:
-            self.meta = self.project.load_map()
+            meta = self.project.load_map()
         except Exception as ex:  # noqa: BLE001
             QMessageBox.warning(self, "Map", f"Could not load the map:\n{ex}")
-            self.meta = None
-        self.map.set_map(self.meta)
+            meta = None
+        if force_map or meta != self.meta:
+            self.meta = meta
+            self.map.set_map(self.meta)
         self.mirror_act.setEnabled(self.project.mirror_x is not None)
-        self.selected = []
-        self._attach_rules_file()
-        self._load_rules_file()
-        self._export_seen = self._read_export()
-        self._watch()
-        self.refresh()
 
     def _title(self) -> None:
         p = self.project.path.name if self.project.path else "unsaved"
@@ -757,7 +765,7 @@ class MainWindow(QMainWindow):
             loc = node.location
             text = f"map ({loc.x:.3f}, {loc.y:.3f})"
             if self.project.show_table_frame:
-                tx, ty = eurobot.map_to_table(loc.x, loc.y)
+                tx, ty = -loc.x, loc.y
                 text += f"  table ({tx:.3f}, {ty:.3f})"
             if loc.theta_deg is not None:
                 text += f"  θ {loc.theta_deg:.1f}°"
@@ -1184,7 +1192,7 @@ class MainWindow(QMainWindow):
         x, y = self.meta.pixel_to_world(px, py)
         text = f"px ({px:.0f}, {py:.0f})   map ({x:.3f}, {y:.3f}) m"
         if self.project.show_table_frame:
-            tx, ty = eurobot.map_to_table(x, y)
+            tx, ty = -x, y
             text += f"   table ({tx:.3f}, {ty:.3f}) m"
         ctx = self.project.rules.resolve(x, y)
         text += f"   {ctx.kind}: {ctx.label}"
@@ -1417,13 +1425,17 @@ class MainWindow(QMainWindow):
     def _default_sim_cfg(self) -> SimTestConfig:
         if self._sim_cfg is not None:
             return self._sim_cfg
-        paths = [self.project.resolve(p) for p in
-                 self.project.palette_files + self.project.export.library_files + self.project.export.model_files]
-        ws = find_ws(paths) or eurobot.find_workspace() or Path.home() / "hmu_robotics_club/Eurobot_Main_Robot_2027"
-        return SimTestConfig(ws=str(ws))
+        rp = self._rules_path()
+        teams = self._profile().sim.teams if self._profile() else ["blue"]
+        return SimTestConfig(profile=str(rp or ""), team_color=teams[0] if teams else "blue")
 
     def test_in_sim(self) -> None:
-        res = tactic_xml(self.project.mission, self.palette)
+        if self._profile() is None:
+            QMessageBox.information(self, "Test in sim", "The sim test needs a workspace profile "
+                                    "(File > Use workspace profile…) with a sim: section.")
+            return
+        tid = self._profile().tree_id
+        res = tactic_xml(self.project.mission, self.palette, tree_id=tid)
         if res.errors:
             msg = "\n".join(f"• {d.message}" for d in res.errors[:12])
             QMessageBox.warning(self, "Test in sim", f"Fix these first, BT.CPP would refuse the tree:\n{msg}")
@@ -1432,7 +1444,7 @@ class MainWindow(QMainWindow):
         if not dlg.exec():
             return
         self._sim_cfg = dlg.config()
-        res = tactic_xml(self.project.mission, self.palette, self._sim_cfg.run_once)
+        res = tactic_xml(self.project.mission, self.palette, self._sim_cfg.run_once, tree_id=tid)
         if not self.preflight_ok(self._sim_cfg, res.xml):
             return
         self.run_sim_test(self._sim_cfg, res.xml)
@@ -1441,11 +1453,11 @@ class MainWindow(QMainWindow):
         """Tick the tree once in BT.CPP with stand-ins before starting the sim."""
         from .. import btcpp_check
         self._prepare_checker()
-        bt_dir = cfg.tactic_path.parent
-        libs = [bt_dir / "Automation_library.xml", bt_dir / "SubTrees_library.xml"]
+        libs = [self.project.resolve(p) for p in self.project.export.library_files]
+        tid = cfg.prof.tree_id if cfg.prof else "MainTree"
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            ok, out = btcpp_check.preflight(xml, "MainTree", self.palette, [p for p in libs if p.exists()])
+            ok, out = btcpp_check.preflight(xml, tid, self.palette, [p for p in libs if p.exists()])
         finally:
             QApplication.restoreOverrideCursor()
         if ok:
@@ -1699,45 +1711,51 @@ class MainWindow(QMainWindow):
     def _rules_path(self) -> Optional[Path]:
         return self.project.resolve(self.project.rules_file) if self.project.rules_file else None
 
+    def _profile(self) -> Optional[Profile]:
+        rp = self._rules_path()
+        try:
+            return Profile.load(rp) if rp is not None else None
+        except Exception:  # noqa: BLE001  (reported by _load_rules_file)
+            return None
+
     def _rules_files(self) -> list[Path]:
-        """The rules file and the positions file it names."""
+        """The profile and the files it names that change what the window shows."""
         rp = self._rules_path()
         if rp is None:
             return []
         out = [rp]
-        try:
-            pos = RulesFile.load(rp).positions
-            if pos:
-                out.append((rp.parent / Path(pos).expanduser()).resolve())
-        except Exception:  # noqa: BLE001  (reported by _load_rules_file)
-            pass
+        prof = self._profile()
+        if prof is not None:
+            for rel in [prof.positions.file, prof.blocks, prof.match.frame, prof.nav2_params] + prof.libraries:
+                if rel and (f := prof.resolve(rel)) is not None:
+                    out.append(f)
         return out
 
     def _attach_rules_file(self) -> None:
-        """A Eurobot project made before the rules file existed picks it up by itself."""
+        """A project whose node libraries sit in a workspace with a profile picks it up."""
         if self.project.rules_file:
             return
-        paths = [self.project.resolve(p) for p in self.project.palette_files]
-        ws = find_ws(paths)
-        if ws is not None and (ws / eurobot.RULES).exists():
-            f = ws / eurobot.RULES
+        f = profile_of([self.project.resolve(p) for p in self.project.palette_files])
+        if f is not None:
             self.project.rules_file = self.project.relative(f) if self.project.path else str(f)
 
     def _load_rules_file(self) -> bool:
         rp = self._rules_path()
         if rp is None:
             self.advanced_ports = list(ADVANCED_PORTS)
-            self.rules_src_label.setText("Rules are kept in this project (File > Use rules file… to take "
-                                         "them from the robot repo instead).")
+            self.rules_src_label.setText("Rules are kept in this project (File > Use workspace profile… "
+                                         "to take them from a workspace's point2bt.yaml instead).")
             return False
         try:
             notes = apply_rules_file(self.project.rules, rp, self.project.mission.spatial_steps())
-            rf = RulesFile.load(rp)
+            rf = Profile.load(rp)
+            refresh_project(self.project, rf)
             self.advanced_ports = list(rf.advanced_ports) if rf.advanced_ports is not None else list(ADVANCED_PORTS)
         except Exception as ex:  # noqa: BLE001  (bad YAML while someone is typing)
             self.rules_src_label.setText(f"<b>⚠ {rp.name}:</b> {ex}<br>Using the rules from before.")
             return False
-        self.rules_src_label.setText(f"<b>Rules come from</b> {rp}<br>Edit that file to change them; "
+        self.rules_src_label.setText(f"<b>Workspace:</b> {rf.title}<br><b>Rules come from</b> {rp}<br>"
+                                     f"Edit that file to change them; "
                                      f"Point2BT re-reads it when it is saved. {'; '.join(notes)}")
         return True
 
@@ -1746,19 +1764,23 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(300, lambda: self._on_rules_changed(path) if Path(path).exists() else None)
             return
         ok = self._load_rules_file()
+        if ok:
+            self._reload_assets()
         self._watch()
         self.refresh(inspector=False)
         self.statusBar().showMessage(f"Re-read the rules from {Path(path).name}" if ok
                                      else f"{Path(path).name} has an error (see the Rules tab)", 8000)
 
     def rules_file_dialog(self) -> None:
-        start = str(self._rules_path() or (eurobot.find_workspace() or Path.home()))
-        path, _ = QFileDialog.getOpenFileName(self, "Rules file", start, "YAML (*.yaml *.yml)")
+        start = str(self._rules_path() or Path.home())
+        path, _ = QFileDialog.getOpenFileName(self, "Workspace profile", start, "point2bt.yaml (*.yaml *.yml)")
         if not path:
             return
         self.snapshot()
         self.project.rules_file = self.project.relative(path) if self.project.path else path
-        self._load_rules_file()
+        if self._load_rules_file():
+            self._reload_assets()
+            self._remember_profile(Path(path))
         self._watch()
         self.refresh()
 
@@ -1871,19 +1893,16 @@ class MainWindow(QMainWindow):
         if not first and not self._confirm_discard():
             return None
         recent = [p for p in settings().value("recent", [], list) or [] if Path(p).exists()]
-        dlg = StartScreen(recent, eurobot.find_workspace(), self)
+        dlg = StartScreen(recent, self.known_profiles(), self)
         dlg.exec()
         choice = dlg.choice
         dlg.deleteLater()  # Qt owns it: a Python wrapper left alive crashes at exit
         if choice is None:
-            if first and eurobot.find_workspace() is not None:
-                self._dirty = False
-                self.new_eurobot_project()
             return None
         kind, arg = choice
         self._dirty = False  # already asked above
-        if kind == "eurobot":
-            self.new_eurobot_project()
+        if kind == "new":
+            self.new_strategy(arg, ask=False)  # "" = the user picks a point2bt.yaml
         elif kind == "open":
             self.open_project_dialog()
         elif kind == "recent":
@@ -1901,23 +1920,52 @@ class MainWindow(QMainWindow):
             self._reset_history()
             self._apply_project()
 
-    def new_eurobot_project(self) -> bool:
-        if not self._confirm_discard():
+    def known_profiles(self) -> list[Path]:
+        """Workspace profiles used before, then the ones found next to Point2BT."""
+        seen = [Path(p) for p in settings().value("profiles", [], list) or [] if Path(p).is_file()]
+        for p in workspace.find_profiles(workspace.search_roots()):
+            if p not in seen:
+                seen.append(p)
+        return seen
+
+    def _remember_profile(self, path: Path) -> None:
+        path = Path(path).resolve()
+        old = [p for p in settings().value("profiles", [], list) or [] if Path(p) != path]
+        settings().setValue("profiles", [str(path)] + old[:7])
+
+    def new_strategy(self, profile: Optional[str | Path] = None, ask: bool = True) -> bool:
+        """A new project from a workspace profile: None = ask which (when there are several),
+        "" = pick the point2bt.yaml file."""
+        if ask and not self._confirm_discard():
             return False
-        ws = eurobot.find_workspace()
-        if ws is None:
-            d = QFileDialog.getExistingDirectory(self, "Where is Eurobot_Main_Robot_2027?", str(Path.home()))
-            if not d or not (Path(d) / eurobot.BT_DIR).is_dir():
-                if d:
-                    QMessageBox.warning(self, "Eurobot", f"{d} has no {eurobot.BT_DIR}.")
-                return False
-            ws = Path(d)
-        self.project, strategy = eurobot.new_project(ws)
+        if profile is None:
+            found = self.known_profiles()
+            if len(found) == 1:
+                profile = found[0]
+            elif found:
+                labels = [f"{_profile_title(p)}   ({p})" for p in found]
+                pick, ok = QInputDialog.getItem(self, "New strategy", "Workspace:", labels + ["Other…"], 0, False)
+                if not ok:
+                    return False
+                profile = found[labels.index(pick)] if pick in labels else None
+            if profile is None:
+                path, _ = QFileDialog.getOpenFileName(self, "The workspace's point2bt.yaml", str(Path.home()),
+                                                      "point2bt.yaml (*.yaml *.yml)")
+                if not path:
+                    return False
+                profile = path
+        try:
+            self.project, strategy = workspace.new_project(profile)
+        except Exception as ex:  # noqa: BLE001
+            QMessageBox.warning(self, "New strategy", f"Cannot use {profile}:\n{ex}")
+            return False
+        self._remember_profile(Path(profile))
         self._reset_history()
         self._apply_project()
         self.select(strategy)
-        self.statusBar().showMessage("New Eurobot project: click the table to add strategy steps", 10000)
+        self.statusBar().showMessage("New strategy: click the table to add steps", 10000)
         return True
+
 
     def open_project(self, path: str | Path, offer_autosave: bool = True) -> None:
         self.project = Project.load(path)
@@ -2033,7 +2081,7 @@ class MainWindow(QMainWindow):
         src, ok = QInputDialog.getItem(self, "Source", "Which points:", sources, 0, False)
         if not ok:
             return
-        pois = eurobot.load_positions(path, source=src)
+        pois = workspace.read_points(path, src, flip_x=self.project.show_table_frame)
         self.snapshot()
         keep = {p.id: p for p in self.project.rules.pois}
         for p in pois:
@@ -2041,7 +2089,6 @@ class MainWindow(QMainWindow):
                 p.allowed_actions = keep[p.id].allowed_actions
             keep[p.id] = p
         self.project.rules.pois = list(keep.values())
-        self.project.show_table_frame = True
         self.refresh()
 
     def import_bt_dialog(self) -> None:
@@ -2120,14 +2167,15 @@ class MainWindow(QMainWindow):
         return summary
 
     def _default_export_name(self) -> str:
-        """A Eurobot project exports next to the team's tactics (B1_center.xml…), which
-        the executor loads by name; anything else defaults to <tree ID>.xml."""
-        ws = find_ws([self.project.resolve(p) for p in self.project.palette_files])
-        if ws is not None and (ws / eurobot.BT_DIR).is_dir():
-            start = self.project.timing.start_poi or "B1"
+        """With a profile: <start point>_<project>.xml in its tactics folder (next to the
+        team's tactics, which the executor loads by name); else <tree ID>.xml."""
+        prof = self._profile()
+        tdir = prof.resolve(prof.tactics_dir) if prof else None
+        if tdir is not None and tdir.is_dir():
+            start = self.project.timing.start_poi
             stem = self.project.path.name.replace(PROJECT_SUFFIX, "") if self.project.path else "strategy"
-            name = stem if stem.startswith(start) else f"{start}_{stem}"
-            return str(ws / eurobot.BT_DIR / f"{name}.xml")
+            name = stem if not start or stem.startswith(start) else f"{start}_{stem}"
+            return str(tdir / f"{name}.xml")
         return f"{self.project.mission.tree_id}.xml"
 
     def export(self, ask: bool = False) -> Optional[Path]:
@@ -2154,6 +2202,13 @@ class MainWindow(QMainWindow):
         return out[0]
 
 
+def _profile_title(path: Path) -> str:
+    try:
+        return Profile.load(path).title
+    except Exception:  # noqa: BLE001
+        return Path(path).parent.name
+
+
 def _menu_action(menu: QMenu, text: str, slot) -> QAction:
     """menu.addAction(text, slot) without PySide's overload guessing (it can pick a stale object)."""
     a = QAction(text, menu)
@@ -2173,7 +2228,7 @@ def _walk(node: AnyNode):
 
 def startup(win: MainWindow, arg: Optional[str]) -> None:
     """Open the argument, else show the start screen (or, if it is turned off,
-    the last project, else a new Eurobot project)."""
+    the last project, else a new strategy when exactly one workspace is found)."""
     if arg:
         win.open_project(arg)
         return
@@ -2187,5 +2242,6 @@ def startup(win: MainWindow, arg: Optional[str]) -> None:
             return
         except Exception:  # noqa: BLE001
             pass
-    if eurobot.find_workspace() is not None:
-        win.new_eurobot_project()
+    found = win.known_profiles()
+    if len(found) == 1:
+        win.new_strategy(found[0], ask=False)

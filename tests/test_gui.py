@@ -131,30 +131,28 @@ def test_fasttick_and_sim_buttons(app, tmp_path, map_yaml, monkeypatch):
     cmd = w.open_in_fasttick()
     assert cmd == ["/usr/bin/fasttick", str(tmp_path / "out" / "t.ftproj")] and started == [cmd]
 
-    ws = tmp_path / "ws"
-    (ws / "ros_ws/src/custom_btcpp/behavior_trees").mkdir(parents=True)
-    (ws / "ros_ws/install").mkdir(parents=True)
-    (ws / "ros_ws/install/setup.bash").write_text("")
+    from .workspace_fixture import make_workspace
+    prof = make_workspace(tmp_path / "ws")
     terms = []
     monkeypatch.setattr(mw, "open_terminal", lambda title, name, text: terms.append((name, text)) or object())
     monkeypatch.setattr(mw.Path, "home", lambda: tmp_path)
-    cfg = SimTestConfig(ws=str(ws), domain_id="77")
+    cfg = SimTestConfig(profile=str(prof), domain_id="77")
     w.run_sim_test(cfg, "<root/>")
-    assert (ws / "ros_ws/src/custom_btcpp/behavior_trees/Point2BT_test.xml").read_text() == "<root/>"
+    assert (tmp_path / "ws/trees/Point2BT_test.xml").read_text() == "<root/>"
     assert [n for n, _ in terms] == ["sim.sh", "run_test.sh"]
     w._dirty = False
 
 
-@pytest.mark.skipif(not __import__("point2bt.core.eurobot", fromlist=["x"]).find_workspace(),
+@pytest.mark.skipif(not __import__("tests.conftest", fromlist=["x"]).EUROBOT_PROFILE.is_file(),
                     reason="no Eurobot workspace")
 def test_eurobot_project_blocks_moves_clipboard(app, tmp_path, monkeypatch):
     from point2bt.ui.main_window import MainWindow
-    from point2bt.core import eurobot
+    from .conftest import EUROBOT_PROFILE
     w = MainWindow()
-    assert w.new_eurobot_project()
+    assert w.new_strategy(EUROBOT_PROFILE, ask=False)
     strategy = w.selected[0]
     assert w.project.mission.find(strategy)[0].name == "strategy"
-    x, y = eurobot.table_to_map(1.5, 1.5)  # M6
+    x, y = -1.5, 1.5  # M6 (map x = -table x)
     menu = w.click_menu(x, y)
     entries = [a.data() for a in menu.actions() if a.data()]
     assert entries[0] == "block:Pick material"
@@ -165,7 +163,7 @@ def test_eurobot_project_blocks_moves_clipboard(app, tmp_path, monkeypatch):
     get = w.project.mission.spatial_steps()[0]
     assert get.ports["position"] == "M6"
     # drag the step to M5: its position port follows
-    w.move_step(get.uid, *eurobot.table_to_map(1.5, 0.5))
+    w.move_step(get.uid, -1.5, 0.5)
     assert get.ports["position"] == "M5" and get.location.ref_id == "M5"
     # duplicate, copy/paste and a saved block
     w.select(s.children[0].uid)

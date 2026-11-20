@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent.parent))
 
-from point2bt.core import eurobot  # noqa: E402
+from point2bt.core.workspace import read_points  # noqa: E402
 from point2bt.core.bindings import ActionTemplate, BindingConfig, make_node, make_step  # noqa: E402
 from point2bt.core.compiler import compile_mission  # noqa: E402
 from point2bt.core.mission import DecoratorNode  # noqa: E402
@@ -25,10 +25,15 @@ from point2bt.core.zones import PolygonShape, RuleSet, Zone  # noqa: E402
 DEFAULT_WS = Path(os.environ.get("EUROBOT_WS", HERE / "../../../Eurobot_Main_Robot_2027")).resolve()
 
 
+def table_to_map(x: float, y: float) -> tuple[float, float]:
+    """Eurobot table frame (positions.yaml) -> ROS map frame."""
+    return -x, y
+
+
 def rect_table(x0, y0, x1, y1) -> PolygonShape:
     """A rectangle given in table coordinates, stored in the map frame."""
     pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    return PolygonShape(points=[eurobot.table_to_map(x, y) for x, y in pts])
+    return PolygonShape(points=[table_to_map(x, y) for x, y in pts])
 
 
 def build_demo(ws: Path, project_path: Path) -> Project:
@@ -48,7 +53,7 @@ def build_demo(ws: Path, project_path: Path) -> Project:
                  shape=rect_table(0.55, 0.0, 2.45, 0.16),
                  allowed_actions=["MoveAction", "GetMaterial", "IsHolding", "ServoController"]),
         ],
-        pois=eurobot.load_positions(ws / "ros_ws/src/positions/config/positions.yaml"),
+        pois=read_points(ws / "ros_ws/src/positions/config/positions.yaml", flip_x=True, check_group="nav2"),
         free_space_actions=["MoveAction", "WaitDistance"],
         poi_default_actions=["MoveAction", "MoveToPosition", "GetMaterial", "LeaveMaterial"],
     )
@@ -79,7 +84,7 @@ def build_demo(ws: Path, project_path: Path) -> Project:
 
 def click(proj: Project, meta, table_xy, node_id: str, theta_deg=None, target=None):
     """What the UI does on a map click + menu choice. Returns the new step."""
-    px, py = meta.world_to_pixel(*eurobot.table_to_map(*table_xy))  # where the user clicks
+    px, py = meta.world_to_pixel(*table_to_map(*table_xy))  # where the user clicks
     x, y = meta.pixel_to_world(px, py)
     ctx = proj.rules.resolve(x, y)
     if node_id not in ctx.allowed_actions:

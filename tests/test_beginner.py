@@ -38,9 +38,9 @@ def test_fix_buttons_fix_what_they_say():
 
 @needs_eurobot
 def test_set_globals_fix_extends_the_setup_script():
-    from point2bt.core import eurobot
-    from .conftest import EUROBOT_WS
-    proj, strategy = eurobot.new_project(EUROBOT_WS)
+    from point2bt.core import workspace
+    from .conftest import EUROBOT_PROFILE
+    proj, strategy = workspace.new_project(EUROBOT_PROFILE)
     pal = proj.build_palette()
     script = next(n for n, _, _ in proj.mission.walk() if n.node_id == "Script")
     script.ports["code"] = "crate1:=0"  # the team's line, cut short
@@ -72,7 +72,8 @@ def app():
 def test_window_locks_frame_steps_list_and_hidden_ports(app):
     from point2bt.ui.main_window import MainWindow
     w = MainWindow()
-    assert w.new_eurobot_project()
+    from .conftest import EUROBOT_PROFILE
+    assert w.new_strategy(EUROBOT_PROFILE, ask=False)
     getcolor = next(n for n, _, _ in w.project.mission.walk() if n.node_id == "GetColor")
     w.select(getcolor.uid)
     w.delete_selected()
