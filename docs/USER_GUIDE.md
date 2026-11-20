@@ -115,9 +115,11 @@ drives it when we are yellow.
 ## 6. Give it to the robot
 
 - **Export** (Ctrl+E) writes the XML (and a FastTick project next to it). The
-  first time, it asks where. For a tactic, choose
-  `ros_ws/src/custom_btcpp/behavior_trees/<name>.xml`. The executor loads that
-  file by its name.
+  first time, it asks for a name and suggests one in
+  `ros_ws/src/custom_btcpp/behavior_trees/`, next to the team's tactics
+  (`B1_center.xml`, `B1_fast.xml`…). The executor loads a tactic by that name, so
+  `B1_mystrategy.xml` becomes the tactic `B1_mystrategy`. Don't reuse the name of
+  an existing tactic unless you mean to replace it.
 - **Save** (Ctrl+S) saves the Point2BT project (`.point2bt.json`): the steps, where
   they are on the map, and the notes. Keep it next to the XML, and open it to
   change the strategy later.

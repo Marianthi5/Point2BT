@@ -2119,6 +2119,17 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(summary, 15000)
         return summary
 
+    def _default_export_name(self) -> str:
+        """A Eurobot project exports next to the team's tactics (B1_center.xml…), which
+        the executor loads by name; anything else defaults to <tree ID>.xml."""
+        ws = find_ws([self.project.resolve(p) for p in self.project.palette_files])
+        if ws is not None and (ws / eurobot.BT_DIR).is_dir():
+            start = self.project.timing.start_poi or "B1"
+            stem = self.project.path.name.replace(PROJECT_SUFFIX, "") if self.project.path else "strategy"
+            name = stem if stem.startswith(start) else f"{start}_{stem}"
+            return str(ws / eurobot.BT_DIR / f"{name}.xml")
+        return f"{self.project.mission.tree_id}.xml"
+
     def export(self, ask: bool = False) -> Optional[Path]:
         res = compile_mission(self.project.mission, self.palette, models=self.project.export.models,
                               rules=self.project.rules)
@@ -2130,7 +2141,7 @@ class MainWindow(QMainWindow):
                 return None
         xml_path = self.project.export.xml_path
         if ask or not xml_path:
-            start = str(self.project.resolve(xml_path)) if xml_path else f"{self.project.mission.tree_id}.xml"
+            start = str(self.project.resolve(xml_path)) if xml_path else self._default_export_name()
             chosen, _ = QFileDialog.getSaveFileName(self, "Export BT XML", start, "BT XML (*.xml)")
             if not chosen:
                 return None
